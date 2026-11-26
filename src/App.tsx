@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+﻿import { useRef, useState } from "react";
 import { InternalSystem } from "./InternalSystem";
 
 type Page =
@@ -31,13 +31,18 @@ function Accessibility({
   setScale,
   contrast,
   setContrast,
+  go,
+  onOpenInternal,
 }: {
   scale: number;
   setScale: (value: number) => void;
   contrast: boolean;
   setContrast: (value: boolean) => void;
+  go: (page: Page) => void;
+  onOpenInternal: (role: "operador" | "admin") => void;
 }) {
   const [activeFont, setActiveFont] = useState<"plus" | "minus" | "normal" | null>(null);
+  const [devOpen, setDevOpen] = useState(false);
   return (
     <div className="accessibility">
       <div className="wide accessibility-inner">
@@ -83,6 +88,62 @@ function Accessibility({
         </button>
         <span>· Pensado para WCAG 2.1 AA</span>
         <a href="#libras">Libras (VLibras, abre em nova aba)</a>
+        <div className="dev-menu-wrap">
+          <button
+            type="button"
+            className="dev-dots-btn"
+            title="Opções do desenvolvedor"
+            aria-label="Opções do desenvolvedor"
+            aria-expanded={devOpen}
+            onClick={() => setDevOpen((prev) => !prev)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="5" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="12" cy="19" r="2" />
+            </svg>
+          </button>
+          {devOpen && (
+            <div className="dev-dropdown">
+              <button
+                type="button"
+                onClick={() => {
+                  setDevOpen(false);
+                  onOpenInternal("operador");
+                }}
+              >
+                Acessar painel interno
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDevOpen(false);
+                  onOpenInternal("admin");
+                }}
+              >
+                Painel do administrador
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDevOpen(false);
+                  go("home");
+                }}
+              >
+                Portal público
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDevOpen(false);
+                  go("login");
+                }}
+              >
+                Tela de login
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -101,7 +162,6 @@ function Header({ go, complaint = false }: { go: (page: Page) => void; complaint
           <button onClick={() => go(complaint ? "complaint-tracking-waiting" : "tracking-search")}>
             Acompanhar protocolo
           </button>
-          <button onClick={() => go("internal")}>Painel interno</button>
         </nav>
       </div>
     </header>
@@ -129,18 +189,10 @@ function Login({ go }: { go: (page: Page) => void }) {
   const [show, setShow] = useState(false);
   return (
     <>
-      <div className="login-nav">
-        <div className="wide login-nav-inner">
-          <strong>icone da empresa</strong>
-          <div>
-            Ouvidoria Nacional　 Central de Relacionamento: <a>0000 570 0000</a>　{" "}
-            <a onClick={() => go("privacy")}>Política de privacidade (LGPD)</a>
-          </div>
-        </div>
-      </div>
       <main className="login-main">
         <section className="login-card">
           <div className="login-header">
+            <strong className="login-brand">icone da empresa</strong>
             <h1>Entrar</h1>
             <p>Informe suas credenciais para acessar o painel de atendimento.</p>
           </div>
@@ -177,9 +229,6 @@ function Login({ go }: { go: (page: Page) => void }) {
           <button className="button primary full login-submit" onClick={() => go("home")}>
             Entrar com senha
           </button>
-          <button className="button secondary full login-submit" onClick={() => go("internal")}>
-            Acessar painel interno
-          </button>
         </section>
       </main>
     </>
@@ -205,7 +254,7 @@ function CreatePassword({ go }: { go: (page: Page) => void }) {
           <div className="login-header">
             <h1>Crie sua senha</h1>
             <p>
-              Convite para <b>juliana.prado@go.sebrae.com.br</b> · válido até 10/11/2026 às 16:40
+              Convite para <b>juliana.prado@go.empresa1.com.br</b> · válido até 10/11/2026 às 16:40
               (2 horas a partir do envio).
             </p>
           </div>
@@ -286,7 +335,7 @@ function Home({ go }: { go: (page: Page) => void }) {
       <section className="home-hero">
         <img src="/assets/home-hero.svg" alt="" />
         <div className="wide hero-content">
-          <p className="eyebrow">Ouvidoria do Sebrae</p>
+          <p className="eyebrow">Ouvidoria da Empresa 1</p>
           <h1>Olá! Como podemos ajudar?</h1>
           <p>
             Estamos ao seu lado para ouvir você. Escolha o canal que combina com o seu caso e conte
@@ -306,7 +355,7 @@ function Home({ go }: { go: (page: Page) => void }) {
               <h2>Fale com a Ouvidoria</h2>
               <p>
                 Para conversar sobre um atendimento, curso, consultoria, evento ou serviço do
-                Sebrae.
+                Empresa 1.
               </p>
               <div className="tags">
                 {[
@@ -534,12 +583,12 @@ function TypeStep({ go }: { go: (page: Page) => void }) {
               </select>
             </label>
             <label>
-              Unidade do Sebrae <small>(obrigatório)</small>
+              Unidade da Empresa 1 <small>(obrigatório)</small>
               <select defaultValue="">
                 <option value="" disabled>
                   Escolha a unidade
                 </option>
-                <option>Sebrae/GO</option>
+                <option>Empresa 1/GO</option>
               </select>
             </label>
           </div>
@@ -673,7 +722,7 @@ function IdentityStep({
                 </select>
               </label>
               <label className="check">
-                <input type="checkbox" /> Autorizo o Sebrae a entrar em contato comigo sobre esta
+                <input type="checkbox" /> Autorizo a Empresa 1 a entrar em contato comigo sobre esta
                 manifestação e a usar meus dados conforme a LGPD.
               </label>
             </div>
@@ -754,7 +803,7 @@ function ReviewStep({ go, report }: { go: (p: Page) => void; report: string }) {
             <dt>Assunto</dt>
             <dd>Cursos e capacitações</dd>
             <dt>Unidade</dt>
-            <dd>Sebrae/GO</dd>
+            <dd>Empresa 1/GO</dd>
             <dt>Identificação</dt>
             <dd>Lucas Gabriel de Oliveira Santos · lucas.oliveira.santos92@exemplo.com</dd>
             <dt>Contato autorizado</dt>
@@ -888,7 +937,7 @@ function Tracking({
                   {waiting ? "Aguardando você" : answered ? "Respondida" : "●  Em análise"}
                 </span>
               </div>
-              <p>Reclamação · Cursos e capacitações · Sebrae/GO</p>
+              <p>Reclamação · Cursos e capacitações · Empresa 1/GO</p>
             </>
           )}
         </div>
@@ -978,12 +1027,12 @@ function Tracking({
               <section className="story answer-card">
                 <h2>Resposta da Ouvidoria</h2>
                 <p>
-                  Olá, Carla. A Unidade de Capacitação do Sebrae/GO confirmou que sua vaga na turma
+                  Olá, Carla. A Unidade de Capacitação da Empresa 1/GO confirmou que sua vaga na turma
                   Empretec de 18 a 23/11 foi garantida. O valor não será cobrado de novo e a
                   confirmação foi enviada para o seu e-mail. Pedimos desculpas pela demora no
                   retorno da Central.
                 </p>
-                <small>Ana Paula Ribeiro · Ouvidoria Sebrae/GO · 06/11/2026</small>
+                <small>Ana Paula Ribeiro · Ouvidoria Empresa 1/GO · 06/11/2026</small>
               </section>
               <section className="story answer-card">
                 <h2>Como foi o nosso atendimento?</h2>
@@ -1085,7 +1134,7 @@ function Rating({ go }: { go: (p: Page) => void }) {
           {sent ? (
             <div className="rating-success" role="status">
               <h2>Avaliação enviada</h2>
-              <p>Obrigado por compartilhar sua experiência com a Ouvidoria do Sebrae.</p>
+              <p>Obrigado por compartilhar sua experiência com a Ouvidoria da Empresa 1.</p>
               <div className="button-row">
                 <button className="button primary" onClick={() => go("tracking-answered")}>
                   Voltar ao protocolo
@@ -1098,7 +1147,7 @@ function Rating({ go }: { go: (p: Page) => void }) {
           ) : (
             <>
               <fieldset>
-                <legend>De 0 a 10, quanto você recomendaria a Ouvidoria do Sebrae?</legend>
+                <legend>De 0 a 10, quanto você recomendaria a Ouvidoria da Empresa 1?</legend>
                 <div className="score-grid">
                   {Array.from({ length: 11 }, (_, value) => (
                     <button
@@ -1298,11 +1347,11 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
   const [files, setFiles] = useState(0);
   const [retaliation, setRetaliation] = useState(false);
   const [people, setPeople] = useState([
-    { name: "Marcos A. Ferreira", role: "Gerência ou coordenação", unit: "Sebrae/BA" },
+    { name: "Marcos A. Ferreira", role: "Gerência ou coordenação", unit: "Empresa 1/BA" },
     { name: "", role: "Não sei", unit: "Não sei" },
   ]);
   const [complaintText, setComplaintText] = useState(
-    "Desde agosto, as cotações para eventos do Sebrae/BA chegam sempre com as mesmas três empresas e a Alfa Eventos vence todas. Vi mensagens em que o coordenador pede à Alfa para mandar as outras duas propostas com valores maiores. O contrato de setembro foi assinado antes do fim do prazo de cotação.",
+    "Desde agosto, as cotações para eventos da Empresa 1/BA chegam sempre com as mesmas três empresas e a Alfa Eventos vence todas. Vi mensagens em que o coordenador pede à Alfa para mandar as outras duas propostas com valores maiores. O contrato de setembro foi assinado antes do fim do prazo de cotação.",
   );
 
   const updatePerson = (index: number, field: "name" | "role" | "unit", value: string) => {
@@ -1345,10 +1394,10 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
             </label>
             <label>
               Unidade envolvida <small>(obrigatório)</small>
-              <select defaultValue="Sebrae/BA — Unidade de Compras">
-                <option>Sebrae/BA — Unidade de Compras</option>
-                <option>Sebrae/GO</option>
-                <option>Sebrae Nacional</option>
+              <select defaultValue="Empresa 1/BA — Unidade de Compras">
+                <option>Empresa 1/BA — Unidade de Compras</option>
+                <option>Empresa 1/GO</option>
+                <option>Empresa 1 Nacional</option>
                 <option>Não sei informar</option>
               </select>
             </label>
@@ -1360,7 +1409,7 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
             </label>
             <label>
               Onde aconteceu <small>(opcional)</small>
-              <input defaultValue="Sede do Sebrae/BA, Salvador" />
+              <input defaultValue="Sede da Empresa 1/BA, Salvador" />
             </label>
           </div>
 
@@ -1402,9 +1451,9 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
                     value={person.unit}
                     onChange={(e) => updatePerson(index, "unit", e.target.value)}
                   >
-                    <option>Sebrae/BA</option>
-                    <option>Sebrae/GO</option>
-                    <option>Sebrae Nacional</option>
+                    <option>Empresa 1/BA</option>
+                    <option>Empresa 1/GO</option>
+                    <option>Empresa 1 Nacional</option>
                     <option>Não sei</option>
                   </select>
                   <button
@@ -1563,7 +1612,7 @@ function ComplaintReceipt({ go }: { go: (p: Page) => void }) {
             </svg>
             <span>
               <b>Esta chave aparece só agora e não pode ser recuperada.</b> Como a denúncia é
-              anônima, ninguém no Sebrae consegue enviá-la de novo. Anote ou baixe o comprovante.
+              anônima, ninguém na Empresa 1 consegue enviá-la de novo. Anote ou baixe o comprovante.
             </span>
           </div>
           <dl className="complaint-dl">
@@ -1636,7 +1685,7 @@ function ComplaintTracking({
               {waiting ? "Aguardando você" : concluded ? "Concluída" : "●  Em apuração"}
             </span>
           </div>
-          <p>Denúncia · Licitações, contratos e parcerias · Sebrae/BA</p>
+          <p>Denúncia · Licitações, contratos e parcerias · Empresa 1/BA</p>
         </div>
       </section>
       <main className="wide tracking-grid">
@@ -1703,7 +1752,7 @@ function ComplaintTracking({
                 <h2 style={{ color: "var(--red)" }}>Resultado da apuração</h2>
                 <p>
                   A Comissão de Ética concluiu a apuração do protocolo <b>2026-000140</b> e adotou
-                  as medidas cabíveis conforme o Código de Ética e as normas internas do Sebrae.
+                  as medidas cabíveis conforme o Código de Ética e as normas internas da Empresa 1.
                   Agradecemos a sua contribuição para a integridade institucional.
                 </p>
                 <small>Comissão de Ética · 20/11/2026</small>
@@ -1751,7 +1800,7 @@ function ComplaintTracking({
               <section className="complaint-card story">
                 <h2 style={{ color: "var(--red)" }}>Seu relato</h2>
                 <p>
-                  Desde agosto, as cotações para eventos do Sebrae/BA chegam sempre com as mesmas
+                  Desde agosto, as cotações para eventos da Empresa 1/BA chegam sempre com as mesmas
                   três empresas e a Alfa Eventos vence todas...
                 </p>
               </section>
@@ -1850,7 +1899,7 @@ function PrivacyPage({ go }: { go: (p: Page) => void }) {
             <dl className="privacy-dl">
               <dt>Controlador</dt>
               <dd>
-                <b>Sebrae — Serviço Brasileiro de Apoio às Micro e Pequenas Empresas</b>
+                <b>Empresa 1 — Serviço Brasileiro de Apoio às Micro e Pequenas Empresas</b>
               </dd>
               <dt>Finalidade</dt>
               <dd>
@@ -1859,7 +1908,7 @@ function PrivacyPage({ go }: { go: (p: Page) => void }) {
               <dt>Compartilhamento</dt>
               <dd>
                 <b>
-                  Só com a área do Sebrae que precisa responder; nunca para marketing de terceiros
+                  Só com a área da Empresa 1 que precisa responder; nunca para marketing de terceiros
                 </b>
               </dd>
               <dt>Contato</dt>
@@ -1872,14 +1921,14 @@ function PrivacyPage({ go }: { go: (p: Page) => void }) {
               </dd>
               <dt>Encarregado (DPO)</dt>
               <dd>
-                <b>encarregado@sebrae.com.br</b>
+                <b>encarregado@empresa1.com.br</b>
               </dd>
             </dl>
           ) : (
             <dl className="privacy-dl">
               <dt>Controlador</dt>
               <dd>
-                <b>Sebrae — Serviço Brasileiro de Apoio às Micro e Pequenas Empresas</b>
+                <b>Empresa 1 — Serviço Brasileiro de Apoio às Micro e Pequenas Empresas</b>
               </dd>
               <dt>Finalidade</dt>
               <dd>
@@ -1902,7 +1951,7 @@ function PrivacyPage({ go }: { go: (p: Page) => void }) {
               </dd>
               <dt>Encarregado (DPO)</dt>
               <dd>
-                <b>encarregado@sebrae.com.br</b>
+                <b>encarregado@empresa1.com.br</b>
               </dd>
             </dl>
           )}
@@ -1966,6 +2015,15 @@ function PrivacyPage({ go }: { go: (p: Page) => void }) {
                 Detalhe do pedido
                 <textarea defaultValue="Quero saber quais dados pessoais meus estão guardados na manifestação 2026-000123 e por quanto tempo." />
               </label>
+              {tab === "denuncias" && (
+                <div className="complaint-notice" style={{ marginTop: 0 }}>
+                  <img src="/assets/info.svg" alt="" />
+                  <span>
+                    Denúncia anônima não tem dado pessoal para consultar. Pedido sobre denúncia
+                    identificada é atendido sem revelar o conteúdo da apuração.
+                  </span>
+                </div>
+              )}
               <div className="privacy-actions">
                 <button className="button secondary" onClick={() => go("home")}>
                   Voltar
@@ -1988,9 +2046,14 @@ export default function App() {
   const [contrast, setContrast] = useState(false);
   const [anonymous, setAnonymous] = useState(false);
   const [report, setReport] = useState("");
+  const [internalRole, setInternalRole] = useState<"operador" | "admin">("operador");
   const go = (next: Page) => {
     setPage(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const openInternal = (role: "operador" | "admin") => {
+    setInternalRole(role);
+    go("internal");
   };
   const login = page === "login" || page === "create-password";
   const isInternal = page === "internal";
@@ -2003,6 +2066,8 @@ export default function App() {
           setScale={setScale}
           contrast={contrast}
           setContrast={setContrast}
+          go={go}
+          onOpenInternal={openInternal}
         />
       )}
       {!login && !isInternal && <Header go={go} complaint={isComplaintPage} />}
@@ -2010,7 +2075,7 @@ export default function App() {
       {page === "create-password" && <CreatePassword go={go} />}
       {page === "home" && <Home go={go} />}
       {page === "privacy" && <PrivacyPage go={go} />}
-      {page === "internal" && <InternalSystem goPublic={go} />}
+      {page === "internal" && <InternalSystem goPublic={go} initialRole={internalRole} />}
       {page === "type" && <TypeStep go={go} />}
       {page === "identity" && (
         <IdentityStep go={go} anonymous={anonymous} setAnonymous={setAnonymous} />
