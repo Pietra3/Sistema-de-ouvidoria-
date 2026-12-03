@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { InternalSystem } from "./InternalSystem";
 
 type Page =
@@ -23,6 +23,71 @@ type Page =
   | "complaint-tracking-waiting"
   | "complaint-tracking-analysis"
   | "complaint-tracking-concluded";
+
+const ALLOWED_ATTACHMENT_EXTS = ["pdf", "jpg", "jpeg", "png", "avi", "mp3", "mp4", "ogg"];
+const MAX_ATTACHMENT_COUNT = 10;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function isValidCpf(raw: string): boolean {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+  let check1 = (sum * 10) % 11;
+  if (check1 === 10) check1 = 0;
+  if (check1 !== Number(digits[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+  let check2 = (sum * 10) % 11;
+  if (check2 === 10) check2 = 0;
+  return check2 === Number(digits[10]);
+}
+
+function validateAttachmentFiles(fileList: FileList | null): { count: number; names: string[]; error: string | null } {
+  if (!fileList || fileList.length === 0) return { count: 0, names: [], error: null };
+  const files = Array.from(fileList);
+  if (files.length > MAX_ATTACHMENT_COUNT) {
+    return {
+      count: 0,
+      names: [],
+      error: `Limite excedido: máximo de ${MAX_ATTACHMENT_COUNT} arquivos por envio (RN-04).`,
+    };
+  }
+  for (const file of files) {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!ALLOWED_ATTACHMENT_EXTS.includes(ext)) {
+      return {
+        count: 0,
+        names: [],
+        error: `Formato não permitido (${file.name}). Aceitos: PDF, JPG, JPEG, PNG, AVI, MP3, MP4 e OGG.`,
+      };
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      return {
+        count: 0,
+        names: [],
+        error: `O arquivo "${file.name}" ultrapassa o limite de 10 MB (RN-04).`,
+      };
+    }
+  }
+  return { count: files.length, names: files.map((f) => f.name), error: null };
+}
+
+type ManifestationDraft = {
+  kind: string;
+  subject: string;
+  unit: string;
+  previousProtocol: string;
+  name: string;
+  cpf: string;
+  email: string;
+  phone: string;
+  uf: string;
+  publicType: string;
+  gender: string;
+  lgpdConsent: boolean;
+  attachments: string[];
+};
 
 const steps = ["Tipo de manifestação", "Identificação", "Relato e anexos", "Revisão e envio"];
 
@@ -185,30 +250,81 @@ function Footer({ go, login = false }: { go: (page: Page) => void; login?: boole
   );
 }
 
-function Login({ go }: { go: (page: Page) => void }) {
+function Login({
+  go,
+  onOpenInternal,
+}: {
+  go: (page: Page) => void;
+  onOpenInternal: (role: "operador" | "admin") => void;
+}) {
   const [show, setShow] = useState(false);
+  const [step, setStep] = useState<"credentials" | "mfa">("credentials");
+  const [email, setEmail] = useState("fernanda@consultoriarocha.com.br");
+  const [password, setPassword] = useState("");
+  const [attemptsLeft, setAttemptsLeft] = useState(5);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("482913");
+  const [mfaError, setMfaError] = useState<string | null>(null);
+
+  const handlePasswordLogin = () => {
+    if (attemptsLeft <= 0) {
+      setLoginError("Conta bloqueada por 30 minutos devido a tentativas incorretas (RN-28).");
+      return;
+    }
+    if (!email.trim() || password.trim().length < 6) {
+      const next = Math.max(0, attemptsLeft - 1);
+      setAttemptsLeft(next);
+      setLoginError(
+        next === 0
+          ? "Conta bloqueada por 30 minutos após 5 tentativas inválidas."
+          : `Credenciais inválidas. Restam ${next} de 5 tentativas antes do bloqueio por 30 minutos.`,
+      );
+      return;
+    }
+    setLoginError(null);
+    setStep("mfa");
+  };
+
+  const handleConfirmMfa = () => {
+    if (!/^\d{6}$/.test(mfaCode.trim())) {
+      setMfaError("Informe o código de 6 dígitos do aplicativo autenticador.");
+      return;
+    }
+    setMfaError(null);
+    onOpenInternal("operador");
+  };
+
   return (
-    <>
-      <main className="login-main">
+    <main className="login-main">
+      {step === "credentials" ? (
         <section className="login-card">
           <div className="login-header">
             <strong className="login-brand">icone da empresa</strong>
             <h1>Entrar</h1>
-            <p>Informe suas credenciais para acessar o painel de atendimento.</p>
+            <p>Acesso interno à Ouvidoria e ao Canal de Denúncias.</p>
           </div>
           <label>
             E-mail
-            <input type="email" defaultValue="fernanda@consultoriarocha.com.br" />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </label>
           <div className="login-password-group">
             <div className="login-password-head">
               <strong>Senha</strong>
               <a className="forgot-link" onClick={() => go("create-password")}>
-                Esqueci minha senha
+                Recebi um convite / Esqueci minha senha
               </a>
             </div>
             <div className="login-password-field">
-              <input type={show ? "text" : "password"} placeholder="Digite sua senha" />
+              <input
+                type={show ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Digite sua senha"
+              />
               <button
                 type="button"
                 className="login-show-btn"
@@ -222,22 +338,88 @@ function Login({ go }: { go: (page: Page) => void }) {
               </button>
             </div>
           </div>
+          {loginError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {loginError}
+            </p>
+          )}
           <label className="login-remember">
             <input type="checkbox" />
             <span>Manter conectado neste dispositivo</span>
           </label>
-          <button className="button primary full login-submit" onClick={() => go("home")}>
-            Entrar com senha
+          <button
+            type="button"
+            className="button primary full login-submit"
+            disabled={attemptsLeft <= 0}
+            onClick={handlePasswordLogin}
+          >
+            Entrar
           </button>
         </section>
-      </main>
-    </>
+      ) : (
+        <section className="login-card">
+          <div className="login-header">
+            <strong className="login-brand">icone da empresa</strong>
+            <h1>Confirme que é você</h1>
+            <p>Digite o código de 6 dígitos do aplicativo autenticador (MFA).</p>
+          </div>
+          <label>
+            Código de verificação
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="000000"
+            />
+          </label>
+          {mfaError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {mfaError}
+            </p>
+          )}
+          <button
+            type="button"
+            className="button primary full login-submit"
+            onClick={handleConfirmMfa}
+          >
+            Confirmar e acessar painel
+          </button>
+          <p className="password-hint" style={{ margin: 0 }}>
+            MFA obrigatório para perfis internos (RN-28). Sessão expira após 30 minutos de
+            inatividade.
+          </p>
+          <a className="forgot-link back-to-login" onClick={() => setStep("credentials")}>
+            ← Voltar
+          </a>
+        </section>
+      )}
+    </main>
   );
 }
 
 function CreatePassword({ go }: { go: (page: Page) => void }) {
   const [showNew, setShowNew] = useState(false);
   const [showRepeat, setShowRepeat] = useState(false);
+  const [newPass, setNewPass] = useState("Senhaboa2026!");
+  const [repeatPass, setRepeatPass] = useState("Senhaboa2026!");
+  const [passError, setPassError] = useState<string | null>(null);
+
+  const handleSubmit = () => {
+    if (newPass.length < 12) {
+      setPassError("A senha deve ter no mínimo 12 caracteres (política da A5).");
+      return;
+    }
+    if (newPass !== repeatPass) {
+      setPassError("As senhas digitadas não conferem.");
+      return;
+    }
+    setPassError(null);
+    go("login");
+  };
+
   return (
     <>
       <div className="login-nav">
@@ -265,7 +447,8 @@ function CreatePassword({ go }: { go: (page: Page) => void }) {
             <div className="login-password-field">
               <input
                 type={showNew ? "text" : "password"}
-                defaultValue="Senhaboa2026!"
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
                 placeholder="Digite a nova senha"
               />
               <button
@@ -289,7 +472,8 @@ function CreatePassword({ go }: { go: (page: Page) => void }) {
             <div className="login-password-field">
               <input
                 type={showRepeat ? "text" : "password"}
-                defaultValue="Senhaboa2026!"
+                value={repeatPass}
+                onChange={(e) => setRepeatPass(e.target.value)}
                 placeholder="Repita a nova senha"
               />
               <button
@@ -305,7 +489,12 @@ function CreatePassword({ go }: { go: (page: Page) => void }) {
               </button>
             </div>
           </div>
-          <button className="button primary full login-submit" onClick={() => go("home")}>
+          {passError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {passError}
+            </p>
+          )}
+          <button type="button" className="button primary full login-submit" onClick={handleSubmit}>
             Criar senha e entrar
           </button>
           <div className="complaint-notice create-password-notice">
@@ -330,6 +519,19 @@ function CreatePassword({ go }: { go: (page: Page) => void }) {
 
 function Home({ go }: { go: (page: Page) => void }) {
   const [showKey, setShowKey] = useState(false);
+  const [protocol, setProtocol] = useState("");
+  const [accessKey, setAccessKey] = useState("");
+  const [followError, setFollowError] = useState<string | null>(null);
+
+  const handleTrack = () => {
+    if (!protocol.trim() || !accessKey.trim()) {
+      setFollowError("Informe o número do protocolo e a chave de acesso para consultar.");
+      return;
+    }
+    setFollowError(null);
+    go("tracking-waiting");
+  };
+
   return (
     <>
       <section className="home-hero">
@@ -435,7 +637,11 @@ function Home({ go }: { go: (page: Page) => void }) {
           <div className="follow-fields">
             <label>
               Número do protocolo
-              <input placeholder="2026-000000" />
+              <input
+                placeholder="2026-000000"
+                value={protocol}
+                onChange={(e) => setProtocol(e.target.value)}
+              />
             </label>
             <label>
               Chave de acesso
@@ -443,6 +649,8 @@ function Home({ go }: { go: (page: Page) => void }) {
                 <input
                   type={showKey ? "text" : "password"}
                   placeholder="XXXX-XXXX-XXXX-XXXX"
+                  value={accessKey}
+                  onChange={(e) => setAccessKey(e.target.value)}
                 />
                 <button
                   type="button"
@@ -453,10 +661,15 @@ function Home({ go }: { go: (page: Page) => void }) {
                 </button>
               </div>
             </label>
-            <button className="button primary follow-submit" onClick={() => go("tracking-waiting")}>
+            <button type="button" className="button primary follow-submit" onClick={handleTrack}>
               Consultar
             </button>
           </div>
+          {followError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, marginTop: "8px" }}>
+              {followError}
+            </p>
+          )}
         </section>
         <section>
           <h2>Não sabe qual escolher?</h2>
@@ -541,8 +754,16 @@ function FormActions({
   );
 }
 
-function TypeStep({ go }: { go: (page: Page) => void }) {
-  const [kind, setKind] = useState("Reclamação");
+function TypeStep({
+  go,
+  draft,
+  setDraft,
+}: {
+  go: (page: Page) => void;
+  draft: ManifestationDraft;
+  setDraft: React.Dispatch<React.SetStateAction<ManifestationDraft>>;
+}) {
+  const [error, setError] = useState<string | null>(null);
   const options = [
     ["Elogio", "Reconhecer um bom atendimento"],
     ["Reclamação", "Algo não saiu como esperado"],
@@ -550,6 +771,16 @@ function TypeStep({ go }: { go: (page: Page) => void }) {
     ["Sugestão", "Propor uma melhoria"],
     ["Consulta ao Código de Ética", "Tirar dúvida sobre conduta"],
   ];
+
+  const handleNext = () => {
+    if (!draft.subject || !draft.unit) {
+      setError("Selecione o assunto e a unidade da Empresa 1 antes de avançar.");
+      return;
+    }
+    setError(null);
+    go("identity");
+  };
+
   return (
     <>
       <FormHero title="Tipo e assunto" step={1} />
@@ -558,12 +789,12 @@ function TypeStep({ go }: { go: (page: Page) => void }) {
           <h2>O que você quer registrar?</h2>
           <div className="radio-list">
             {options.map(([title, text]) => (
-              <label key={title} className={kind === title ? "selected" : ""}>
+              <label key={title} className={draft.kind === title ? "selected" : ""}>
                 <input
                   type="radio"
                   name="kind"
-                  checked={kind === title}
-                  onChange={() => setKind(title)}
+                  checked={draft.kind === title}
+                  onChange={() => setDraft((prev) => ({ ...prev, kind: title }))}
                 />
                 <span>
                   <strong>{title}</strong>
@@ -575,20 +806,35 @@ function TypeStep({ go }: { go: (page: Page) => void }) {
           <div className="two-cols">
             <label>
               Assunto <small>(obrigatório)</small>
-              <select defaultValue="">
+              <select
+                value={draft.subject}
+                onChange={(e) => setDraft((prev) => ({ ...prev, subject: e.target.value }))}
+              >
                 <option value="" disabled>
                   Escolha um assunto
                 </option>
                 <option>Cursos e capacitações</option>
+                <option>Consultoria</option>
+                <option>Eventos e feiras</option>
+                <option>Atendimento</option>
+                <option>Financeiro e cobranças</option>
+                <option>Outros</option>
               </select>
             </label>
             <label>
               Unidade da Empresa 1 <small>(obrigatório)</small>
-              <select defaultValue="">
+              <select
+                value={draft.unit}
+                onChange={(e) => setDraft((prev) => ({ ...prev, unit: e.target.value }))}
+              >
                 <option value="" disabled>
                   Escolha a unidade
                 </option>
+                <option>Empresa 1 Nacional</option>
                 <option>Empresa 1/GO</option>
+                <option>Empresa 1/BA</option>
+                <option>Empresa 1/SP</option>
+                <option>Não sei</option>
               </select>
             </label>
           </div>
@@ -598,16 +844,26 @@ function TypeStep({ go }: { go: (page: Page) => void }) {
               Se o assunto já foi tratado, informe o protocolo e as duas manifestações ficam
               ligadas. Manifestação encerrada não é reaberta.
             </p>
-            <input placeholder="2026-000000" />
+            <input
+              placeholder="2026-000000"
+              value={draft.previousProtocol}
+              onChange={(e) => setDraft((prev) => ({ ...prev, previousProtocol: e.target.value }))}
+            />
           </label>
+          {error && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>{error}</p>
+          )}
           <div className="info">
-            <img src="/assets/info.svg" alt="" />É uma denúncia de fraude, assédio ou corrupção?{" "}
-            <u>
-              <b>Use o Canal de Denúncias (abre em nova aba).</b>
-            </u>
+            <img src="/assets/info.svg" alt="" />
+            <span>
+              É uma denúncia de fraude, assédio ou corrupção?{" "}
+              <a onClick={() => go("complaint-intro")}>
+                <b>Use o Canal de Denúncias.</b>
+              </a>
+            </span>
           </div>
         </section>
-        <FormActions back={() => go("home")} next={() => go("identity")} />
+        <FormActions back={() => go("home")} next={handleNext} />
       </main>
     </>
   );
@@ -617,11 +873,36 @@ function IdentityStep({
   go,
   anonymous,
   setAnonymous,
+  draft,
+  setDraft,
 }: {
   go: (page: Page) => void;
   anonymous: boolean;
   setAnonymous: (v: boolean) => void;
+  draft: ManifestationDraft;
+  setDraft: React.Dispatch<React.SetStateAction<ManifestationDraft>>;
 }) {
+  const [error, setError] = useState<string | null>(null);
+
+  const handleNext = () => {
+    if (!anonymous) {
+      if (!draft.name.trim() || !draft.email.trim() || !draft.phone.trim() || !draft.uf || !draft.publicType) {
+        setError("Preencha todos os campos obrigatórios de identificação (RN-03).");
+        return;
+      }
+      if (!isValidCpf(draft.cpf)) {
+        setError("Informe um CPF válido (11 dígitos com verificador correto, RN-03).");
+        return;
+      }
+      if (!draft.lgpdConsent) {
+        setError("Confirme a autorização de contato conforme a LGPD para continuar.");
+        return;
+      }
+    }
+    setError(null);
+    go("report");
+  };
+
   return (
     <>
       <FormHero title="Identificação" step={2} className="identity-form-hero" />
@@ -637,7 +918,10 @@ function IdentityStep({
             <button
               type="button"
               className={!anonymous ? "selected identified-option" : "identified-option"}
-              onClick={() => setAnonymous(false)}
+              onClick={() => {
+                setError(null);
+                setAnonymous(false);
+              }}
             >
               <div className="option-card-top">
                 <div className="option-title-group">
@@ -659,7 +943,10 @@ function IdentityStep({
             <button
               type="button"
               className={anonymous ? "selected" : ""}
-              onClick={() => setAnonymous(true)}
+              onClick={() => {
+                setError(null);
+                setAnonymous(true);
+              }}
             >
               <div className="option-card-top">
                 <div className="option-title-group">
@@ -680,55 +967,98 @@ function IdentityStep({
           </div>
           {anonymous ? (
             <p>
-              Você escolheu enviar de forma anônima. Não pedimos nome, CPF nem e-mail. Guarde bem o
-              protocolo e a chave de acesso no final.
+              Você escolheu enviar de forma anônima. Não pedimos nome, CPF, e-mail nem telefone
+              (RN-03). Guarde bem o protocolo e a chave de acesso no final.
             </p>
           ) : (
             <div className="fields-grid">
               <label>
                 Nome completo <small>(obrigatório)</small>
-                <input />
+                <input
+                  value={draft.name}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
+                />
               </label>
               <label>
                 CPF <small>(obrigatório)</small>
-                <input placeholder="000.000.000-00" />
+                <input
+                  placeholder="000.000.000-00"
+                  value={draft.cpf}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, cpf: e.target.value }))}
+                />
               </label>
               <label>
                 E-mail <small>(obrigatório)</small>
-                <input type="email" />
+                <input
+                  type="email"
+                  value={draft.email}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, email: e.target.value }))}
+                />
               </label>
               <label>
-                Telefone <small>(opcional)</small>
-                <input placeholder="(00) 00000-0000" />
+                Telefone <small>(obrigatório)</small>
+                <input
+                  placeholder="(00) 00000-0000"
+                  value={draft.phone}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, phone: e.target.value }))}
+                />
               </label>
               <label>
                 UF <small>(obrigatório)</small>
-                <select>
-                  <option>Escolha</option>
+                <select
+                  value={draft.uf}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, uf: e.target.value }))}
+                >
+                  <option value="">Escolha</option>
                   <option>GO</option>
+                  <option>BA</option>
+                  <option>DF</option>
+                  <option>MG</option>
+                  <option>SP</option>
                 </select>
               </label>
               <label>
                 Você é <small>(obrigatório)</small>
-                <select>
-                  <option>Escolha</option>
+                <select
+                  value={draft.publicType}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, publicType: e.target.value }))}
+                >
+                  <option value="">Escolha</option>
                   <option>Cliente</option>
+                  <option>Cidadão</option>
+                  <option>Colaborador</option>
+                  <option>Fornecedor</option>
+                  <option>Parceiro</option>
                 </select>
               </label>
               <label>
                 Gênero <small>(opcional)</small>
-                <select>
+                <select
+                  value={draft.gender}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, gender: e.target.value }))}
+                >
                   <option>Prefiro não informar</option>
+                  <option>Feminino</option>
+                  <option>Masculino</option>
+                  <option>Outro</option>
                 </select>
               </label>
               <label className="check">
-                <input type="checkbox" /> Autorizo a Empresa 1 a entrar em contato comigo sobre esta
-                manifestação e a usar meus dados conforme a LGPD.
+                <input
+                  type="checkbox"
+                  checked={draft.lgpdConsent}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, lgpdConsent: e.target.checked }))}
+                />{" "}
+                Autorizo a Empresa 1 a entrar em contato comigo sobre esta manifestação e a usar meus
+                dados conforme a LGPD.
               </label>
             </div>
           )}
+          {error && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>{error}</p>
+          )}
         </section>
-        <FormActions back={() => go("type")} next={() => go("report")} />
+        <FormActions back={() => go("type")} next={handleNext} />
       </main>
     </>
   );
@@ -738,13 +1068,28 @@ function ReportStep({
   go,
   report,
   setReport,
+  draft,
+  setDraft,
 }: {
   go: (p: Page) => void;
   report: string;
   setReport: (v: string) => void;
+  draft: ManifestationDraft;
+  setDraft: React.Dispatch<React.SetStateAction<ManifestationDraft>>;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState(0);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  const handleNext = () => {
+    if (report.trim().length < 30) {
+      setReportError("O relato deve ter no mínimo 30 caracteres para prosseguir (RN-02).");
+      return;
+    }
+    setReportError(null);
+    go("review");
+  };
+
   return (
     <>
       <FormHero title="Relato e anexos" step={3} />
@@ -756,18 +1101,35 @@ function ReportStep({
               Escreva do seu jeito. Quanto mais detalhes, melhor podemos ajudar. Mínimo de 30
               caracteres.
             </p>
-            <textarea value={report} onChange={(e) => setReport(e.target.value)} />
+            <textarea
+              value={report}
+              onChange={(e) => {
+                setReport(e.target.value);
+                if (e.target.value.trim().length >= 30) setReportError(null);
+              }}
+            />
           </label>
           <p style={{ marginTop: "-14px" }}>
-            {report.length} caracteres ·{" "}
-            {report.length < 30 ? `faltam ${30 - report.length} para o mínimo` : "mínimo atingido"}
+            {report.trim().length} caracteres ·{" "}
+            {report.trim().length < 30
+              ? `faltam ${30 - report.trim().length} para o mínimo`
+              : "mínimo atingido"}
           </p>
+          {reportError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {reportError}
+            </p>
+          )}
           <label>
             Anexos <small>(opcional)</small>
           </label>
           <div className="dropzone">
             <strong>Arraste arquivos até aqui</strong> ou use o botão.
-            <button className="button secondary" onClick={() => fileRef.current?.click()}>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => fileRef.current?.click()}
+            >
               Escolher arquivos
             </button>
             <input
@@ -775,22 +1137,42 @@ function ReportStep({
               hidden
               type="file"
               multiple
-              onChange={(e) => setFiles(e.target.files?.length || 0)}
+              accept=".pdf,.jpg,.jpeg,.png,.avi,.mp3,.mp4,.ogg"
+              onChange={(e) => {
+                const res = validateAttachmentFiles(e.target.files);
+                setFileError(res.error);
+                setDraft((prev) => ({ ...prev, attachments: res.names }));
+              }}
             />
             <span>
-              {files
-                ? `${files} arquivo(s) selecionado(s)`
+              {draft.attachments.length
+                ? `${draft.attachments.length} arquivo(s) selecionado(s): ${draft.attachments.join(", ")}`
                 : "Até 10 arquivos de até 10 MB cada. Formatos: PDF, JPG, JPEG, PNG, AVI, MP3, MP4 e OGG."}
             </span>
           </div>
+          {fileError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {fileError}
+            </p>
+          )}
         </section>
-        <FormActions back={() => go("identity")} next={() => go("review")} />
+        <FormActions back={() => go("identity")} next={handleNext} />
       </main>
     </>
   );
 }
 
-function ReviewStep({ go, report }: { go: (p: Page) => void; report: string }) {
+function ReviewStep({
+  go,
+  report,
+  anonymous,
+  draft,
+}: {
+  go: (p: Page) => void;
+  report: string;
+  anonymous: boolean;
+  draft: ManifestationDraft;
+}) {
   return (
     <>
       <FormHero title="Revisão e envio" step={4} />
@@ -799,21 +1181,29 @@ function ReviewStep({ go, report }: { go: (p: Page) => void; report: string }) {
           <h2>Confira antes de enviar</h2>
           <dl>
             <dt>Tipo</dt>
-            <dd>Reclamação</dd>
+            <dd>{draft.kind}</dd>
             <dt>Assunto</dt>
-            <dd>Cursos e capacitações</dd>
+            <dd>{draft.subject || "—"}</dd>
             <dt>Unidade</dt>
-            <dd>Empresa 1/GO</dd>
+            <dd>{draft.unit || "—"}</dd>
             <dt>Identificação</dt>
-            <dd>Lucas Gabriel de Oliveira Santos · lucas.oliveira.santos92@exemplo.com</dd>
+            <dd>
+              {anonymous
+                ? "Anônimo (sem identificação)"
+                : `${draft.name} · ${draft.email} · ${draft.phone}`}
+            </dd>
             <dt>Contato autorizado</dt>
-            <dd>Sim</dd>
+            <dd>{anonymous ? "Não aplicável" : draft.lgpdConsent ? "Sim" : "Não"}</dd>
             <dt>Anexos</dt>
-            <dd>Nenhum</dd>
+            <dd>
+              {draft.attachments.length
+                ? `${draft.attachments.length} arquivo(s) (${draft.attachments.join(", ")})`
+                : "Nenhum"}
+            </dd>
           </dl>
           <hr />
           <strong>O que você contou</strong>
-          <p className="report-preview">{report || "Aconteceu isso e isso.isso isso"}</p>
+          <p className="report-preview">{report}</p>
           <div className="info" style={{ flexDirection: "column" }}>
             <span style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
               <img src="/assets/info.svg" alt="" />
@@ -916,6 +1306,10 @@ function Tracking({
   state: "search" | "waiting" | "analysis" | "answered";
 }) {
   const [show, setShow] = useState(false);
+  const [lostKeyOpen, setLostKeyOpen] = useState(false);
+  const [lostKeySent, setLostKeySent] = useState(false);
+  const [replyFiles, setReplyFiles] = useState<string[]>([]);
+  const replyFileRef = useRef<HTMLInputElement>(null);
   const searching = state === "search";
   const waiting = state === "waiting";
   const answered = state === "answered";
@@ -975,7 +1369,39 @@ function Tracking({
             <button className="button primary full" onClick={() => go("tracking-waiting")}>
               Consultar
             </button>
-            <a>Perdi minha chave</a>
+            <a onClick={() => { setLostKeyOpen((prev) => !prev); setLostKeySent(false); }}>
+              Perdi minha chave
+            </a>
+            {lostKeyOpen && (
+              <div
+                style={{
+                  marginTop: "10px",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  background: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <strong style={{ fontSize: "13px" }}>Recuperar chave (somente identificada)</strong>
+                <input placeholder="E-mail cadastrado" />
+                {lostKeySent ? (
+                  <small style={{ color: "#15803d", fontWeight: 600 }}>
+                    Nova chave enviada ao e-mail cadastrado; a anterior foi invalidada (RN-31).
+                  </small>
+                ) : (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setLostKeySent(true)}
+                  >
+                    Enviar nova chave
+                  </button>
+                )}
+              </div>
+            )}
           </section>
           {!searching && (
             <>
@@ -1069,9 +1495,20 @@ function Tracking({
                 <textarea defaultValue="O número do pedido é 2026-GO-118743. O boleto está no nome da minha empresa, Mendes Doces Finos ME." />
               </label>
               <div className="reply-actions">
-                <a>
+                <input
+                  ref={replyFileRef}
+                  hidden
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,.avi,.mp3,.mp4,.ogg"
+                  onChange={(e) => {
+                    const res = validateAttachmentFiles(e.target.files);
+                    setReplyFiles(res.names);
+                  }}
+                />
+                <a onClick={() => replyFileRef.current?.click()}>
                   <img src="/assets/paperclip.svg" alt="" />
-                  Anexar arquivo
+                  {replyFiles.length ? `${replyFiles.length} anexo(s)` : "Anexar arquivo"}
                 </a>
                 <button className="button primary" onClick={() => go("tracking-analysis")}>
                   Enviar complemento
@@ -1211,8 +1648,15 @@ function Rating({ go }: { go: (p: Page) => void }) {
   );
 }
 
-function ComplaintIntro({ go }: { go: (p: Page) => void }) {
-  const [anonymousComplaint, setAnonymousComplaint] = useState(true);
+function ComplaintIntro({
+  go,
+  anonymousComplaint,
+  setAnonymousComplaint,
+}: {
+  go: (p: Page) => void;
+  anonymousComplaint: boolean;
+  setAnonymousComplaint: (v: boolean) => void;
+}) {
   const assurances = [
     {
       icon: "/assets/complaint-shield.svg",
@@ -1342,10 +1786,19 @@ function ComplaintIntro({ go }: { go: (p: Page) => void }) {
   );
 }
 
-function ComplaintReport({ go }: { go: (p: Page) => void }) {
+function ComplaintReport({
+  go,
+  anonymousComplaint,
+}: {
+  go: (p: Page) => void;
+  anonymousComplaint: boolean;
+}) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState(0);
+  const [files, setFiles] = useState<string[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [retaliation, setRetaliation] = useState(false);
+  const [retaliationProtocol, setRetaliationProtocol] = useState("");
+  const [reportError, setReportError] = useState<string | null>(null);
   const [people, setPeople] = useState([
     { name: "Marcos A. Ferreira", role: "Gerência ou coordenação", unit: "Empresa 1/BA" },
     { name: "", role: "Não sei", unit: "Não sei" },
@@ -1358,6 +1811,19 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
     setPeople((prev) =>
       prev.map((person, i) => (i === index ? { ...person, [field]: value } : person)),
     );
+  };
+
+  const handleSubmitComplaint = () => {
+    if (complaintText.trim().length < 30) {
+      setReportError("O relato da denúncia deve ter no mínimo 30 caracteres.");
+      return;
+    }
+    if (retaliation && !retaliationProtocol.trim()) {
+      setReportError("Informe o protocolo da denúncia original (RN-38).");
+      return;
+    }
+    setReportError(null);
+    go("complaint-receipt");
   };
 
   return (
@@ -1381,6 +1847,18 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
           ))}
         </div>
         <section className="complaint-card complaint-report-card">
+          {!anonymousComplaint && (
+            <div className="two-cols" style={{ paddingBottom: "8px", borderBottom: "1px solid #f1d5d9" }}>
+              <label>
+                Seu nome completo <small>(sigiloso · RN-37)</small>
+                <input placeholder="Nome completo" />
+              </label>
+              <label>
+                E-mail para contato <small>(sigiloso · RN-31)</small>
+                <input type="email" placeholder="nome@dominio.com.br" />
+              </label>
+            </div>
+          )}
           <div className="two-cols">
             <label>
               Tema <small>(obrigatório)</small>
@@ -1441,9 +1919,9 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
                     value={person.role}
                     onChange={(e) => updatePerson(index, "role", e.target.value)}
                   >
+                    <option>Diretoria ou conselho</option>
                     <option>Gerência ou coordenação</option>
-                    <option>Diretoria</option>
-                    <option>Colaborador</option>
+                    <option>Empregado</option>
                     <option>Terceiro ou fornecedor</option>
                     <option>Não sei</option>
                   </select>
@@ -1503,7 +1981,10 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
             />
           </label>
           <p className="field-hint" style={{ marginTop: "-12px" }}>
-            {complaintText.length} caracteres
+            {complaintText.trim().length} caracteres ·{" "}
+            {complaintText.trim().length < 30
+              ? `faltam ${30 - complaintText.trim().length} para o mínimo`
+              : "mínimo atingido"}
           </p>
 
           <div className="complaint-dropzone">
@@ -1518,14 +1999,24 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
               hidden
               type="file"
               multiple
-              onChange={(e) => setFiles(e.target.files?.length || 0)}
+              accept=".pdf,.jpg,.jpeg,.png,.avi,.mp3,.mp4,.ogg"
+              onChange={(e) => {
+                const res = validateAttachmentFiles(e.target.files);
+                setFileError(res.error);
+                setFiles(res.names);
+              }}
             />
             <span>
-              {files
-                ? `${files} arquivo(s) selecionado(s)`
+              {files.length
+                ? `${files.length} arquivo(s) selecionado(s): ${files.join(", ")}`
                 : "Metadados de fotos são removidos automaticamente. Até 10 arquivos de 10 MB. PDF, JPG, JPEG, PNG, AVI, MP3, MP4 ou OGG."}
             </span>
           </div>
+          {fileError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {fileError}
+            </p>
+          )}
 
           <div className="retaliation-box">
             <label className="retaliation-check">
@@ -1536,22 +2027,35 @@ function ComplaintReport({ go }: { go: (p: Page) => void }) {
               />
               <span>Sofri retaliação por ter feito uma denúncia anterior</span>
             </label>
-            <label>
-              Protocolo da denúncia original
-              <input placeholder="2026-000000" />
-            </label>
-            <p className="field-hint">
-              Aparece quando a opção acima é marcada. O novo caso nasce vinculado ao original, com
-              prioridade alta e para a mesma Comissão.
-            </p>
+            {retaliation && (
+              <>
+                <label>
+                  Protocolo da denúncia original <small>(obrigatório)</small>
+                  <input
+                    placeholder="2026-000000"
+                    value={retaliationProtocol}
+                    onChange={(e) => setRetaliationProtocol(e.target.value)}
+                  />
+                </label>
+                <p className="field-hint">
+                  O novo caso nasce vinculado ao original, com prioridade alta e para a mesma
+                  Comissão (RN-38).
+                </p>
+              </>
+            )}
           </div>
+          {reportError && (
+            <p style={{ color: "#b42318", fontSize: "13px", fontWeight: 600, margin: 0 }}>
+              {reportError}
+            </p>
+          )}
         </section>
 
         <div className="form-actions">
           <button className="button complaint-secondary" onClick={() => go("complaint-intro")}>
             Voltar
           </button>
-          <button className="button red" onClick={() => go("complaint-receipt")}>
+          <button type="button" className="button red" onClick={handleSubmitComplaint}>
             Enviar denúncia
           </button>
         </div>
@@ -1655,6 +2159,9 @@ function ComplaintTracking({
   state: "waiting" | "analysis" | "concluded";
 }) {
   const [show, setShow] = useState(false);
+  const [identityPromptMode, setIdentityPromptMode] = useState(false);
+  const [identityDecision, setIdentityDecision] = useState<"accepted" | "refused" | null>(null);
+  const [lostKeyInfo, setLostKeyInfo] = useState(false);
   const waiting = state === "waiting";
   const concluded = state === "concluded";
   const timelineItems = waiting
@@ -1716,7 +2223,15 @@ function ComplaintTracking({
               disso, a consulta fica bloqueada por 30 minutos.
             </p>
             <button className="button red full">Consultar</button>
-            <a className="complaint-link">Perdi minha chave</a>
+            <a className="complaint-link" onClick={() => setLostKeyInfo((prev) => !prev)}>
+              Perdi minha chave
+            </a>
+            {lostKeyInfo && (
+              <p className="field-hint" style={{ marginTop: "6px" }}>
+                Em denúncia anônima não há recuperação de chave (RN-31). Em denúncia identificada,
+                solicite nova chave pelo e-mail cadastrado.
+              </p>
+            )}
           </section>
           <section className="side-card timeline complaint-timeline">
             <h2 style={{ color: "var(--red)" }}>Andamento</h2>
@@ -1822,23 +2337,71 @@ function ComplaintTracking({
                 </p>
                 <p className="field-hint">Demonstração: nada foi enviado a nenhum sistema.</p>
               </section>
-              <section className="story answer-card">
-                <h2>Como foi o nosso atendimento?</h2>
-                <p>
-                  Leva 1 minuto. Uma resposta por protocolo. Também aparece aqui para quem não tem
-                  e-mail.
-                </p>
-                <button className="button primary" onClick={() => go("rating")}>
-                  Avaliar atendimento
-                </button>
-              </section>
               <p>
                 Exemplo da mesma tela depois do resultado da apuração:{" "}
                 <a className="complaint-link" onClick={() => go("complaint-tracking-concluded")}>
                   ver protocolo concluído
                 </a>
+                {" · "}
+                <a
+                  className="complaint-link"
+                  onClick={() => {
+                    setIdentityPromptMode((prev) => !prev);
+                    setIdentityDecision(null);
+                  }}
+                >
+                  {identityPromptMode
+                    ? "ocultar pedido de revelação (D4)"
+                    : "simular pedido de revelação de identidade (D4 / RN-37)"}
+                </a>
                 .
               </p>
+              {identityPromptMode && (
+                <section className="complaint-card reply-card complaint-reply-card">
+                  <div className="reply-title">
+                    <h2 style={{ color: "var(--red)", margin: 0 }}>
+                      A Comissão de Ética pede para conhecer sua identidade
+                    </h2>
+                    <strong>Responda até 12/11/2026</strong>
+                  </div>
+                  <p className="request complaint-request">
+                    <b>Motivo informado:</b> “Ouvir você como testemunha no processo disciplinar.
+                    Sua identidade ficará restrita aos 3 membros da Comissão de Ética Nacional.”
+                  </p>
+                  <p className="field-hint">
+                    Você decide (Lei 13.608/2018, RN-37). Se não aceitar ou não responder no prazo,
+                    sua identidade continua oculta para todos.
+                  </p>
+                  {identityDecision === "accepted" ? (
+                    <p style={{ color: "#15803d", fontWeight: 600 }}>
+                      Concordância registrada. Sua identidade foi liberada apenas para os 3 membros
+                      da Comissão de Ética Nacional.
+                    </p>
+                  ) : identityDecision === "refused" ? (
+                    <p style={{ color: "#8a1f30", fontWeight: 600 }}>
+                      Recusa registrada. Sua identidade continua oculta e a apuração segue com o
+                      relato já enviado.
+                    </p>
+                  ) : (
+                    <div className="reply-actions" style={{ justifyContent: "flex-start" }}>
+                      <button
+                        type="button"
+                        className="button red"
+                        onClick={() => setIdentityDecision("accepted")}
+                      >
+                        Aceito revelar minha identidade
+                      </button>
+                      <button
+                        type="button"
+                        className="button complaint-secondary"
+                        onClick={() => setIdentityDecision("refused")}
+                      >
+                        Não aceito
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>
@@ -2045,7 +2608,23 @@ export default function App() {
   const [scale, setScale] = useState(1);
   const [contrast, setContrast] = useState(false);
   const [anonymous, setAnonymous] = useState(false);
+  const [anonymousComplaint, setAnonymousComplaint] = useState(true);
   const [report, setReport] = useState("");
+  const [draft, setDraft] = useState<ManifestationDraft>({
+    kind: "Reclamação",
+    subject: "Cursos e capacitações",
+    unit: "Empresa 1/GO",
+    previousProtocol: "",
+    name: "Carla Mendes de Souza",
+    cpf: "048.482.917-30",
+    email: "carla.mendes@gmail.com",
+    phone: "(62) 99812-4471",
+    uf: "GO",
+    publicType: "Cliente",
+    gender: "Prefiro não informar",
+    lgpdConsent: true,
+    attachments: [],
+  });
   const [internalRole, setInternalRole] = useState<"operador" | "admin">("operador");
   const go = (next: Page) => {
     setPage(next);
@@ -2071,25 +2650,49 @@ export default function App() {
         />
       )}
       {!login && !isInternal && <Header go={go} complaint={isComplaintPage} />}
-      {page === "login" && <Login go={go} />}
+      {page === "login" && <Login go={go} onOpenInternal={openInternal} />}
       {page === "create-password" && <CreatePassword go={go} />}
       {page === "home" && <Home go={go} />}
       {page === "privacy" && <PrivacyPage go={go} />}
       {page === "internal" && <InternalSystem goPublic={go} initialRole={internalRole} />}
-      {page === "type" && <TypeStep go={go} />}
+      {page === "type" && <TypeStep go={go} draft={draft} setDraft={setDraft} />}
       {page === "identity" && (
-        <IdentityStep go={go} anonymous={anonymous} setAnonymous={setAnonymous} />
+        <IdentityStep
+          go={go}
+          anonymous={anonymous}
+          setAnonymous={setAnonymous}
+          draft={draft}
+          setDraft={setDraft}
+        />
       )}
-      {page === "report" && <ReportStep go={go} report={report} setReport={setReport} />}
-      {page === "review" && <ReviewStep go={go} report={report} />}
+      {page === "report" && (
+        <ReportStep
+          go={go}
+          report={report}
+          setReport={setReport}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      )}
+      {page === "review" && (
+        <ReviewStep go={go} report={report} anonymous={anonymous} draft={draft} />
+      )}
       {page === "receipt" && <Receipt go={go} />}
       {page === "tracking-search" && <Tracking go={go} state="search" />}
       {page === "tracking-waiting" && <Tracking go={go} state="waiting" />}
       {page === "tracking-analysis" && <Tracking go={go} state="analysis" />}
       {page === "tracking-answered" && <Tracking go={go} state="answered" />}
       {page === "rating" && <Rating go={go} />}
-      {page === "complaint-intro" && <ComplaintIntro go={go} />}
-      {page === "complaint-report" && <ComplaintReport go={go} />}
+      {page === "complaint-intro" && (
+        <ComplaintIntro
+          go={go}
+          anonymousComplaint={anonymousComplaint}
+          setAnonymousComplaint={setAnonymousComplaint}
+        />
+      )}
+      {page === "complaint-report" && (
+        <ComplaintReport go={go} anonymousComplaint={anonymousComplaint} />
+      )}
       {page === "complaint-receipt" && <ComplaintReceipt go={go} />}
       {page === "complaint-tracking-waiting" && <ComplaintTracking go={go} state="waiting" />}
       {page === "complaint-tracking-analysis" && <ComplaintTracking go={go} state="analysis" />}

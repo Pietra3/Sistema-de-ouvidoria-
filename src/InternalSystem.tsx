@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AdminScreens } from "./AdminScreens";
 import { TablePagination } from "./TablePagination";
 
@@ -36,14 +36,14 @@ const PEOPLE: Record<RoleKey, [string, string]> = {
 
 const MENUS: Record<
   RoleKey,
-  Array<{ section: string; den?: boolean; items: Array<[string, string, string?]> }>
+  Array<{ section: string; den?: boolean; items: Array<[string, string]> }>
 > = {
   operador: [
     {
       section: "OUVIDORIA",
       items: [
-        ["O1", "Triagem", "12"],
-        ["O2", "Caixa de entrada", "18"],
+        ["O1", "Triagem"],
+        ["O2", "Caixa de entrada"],
         ["O3", "Registrar atendimento"],
         ["O5", "Melhorias"],
       ],
@@ -69,8 +69,8 @@ const MENUS: Record<
     {
       section: "OUVIDORIA",
       items: [
-        ["O1", "Triagem", "12"],
-        ["O2", "Caixa de entrada", "142"],
+        ["O1", "Triagem"],
+        ["O2", "Caixa de entrada"],
         ["O5", "Melhorias"],
       ],
     },
@@ -96,7 +96,7 @@ const MENUS: Record<
     {
       section: "RESPOSTA DA ÁREA",
       items: [
-        ["R2", "Minhas demandas", "5"],
+        ["R2", "Minhas demandas"],
         ["R1", "Demanda aberta"],
       ],
     },
@@ -110,7 +110,7 @@ const MENUS: Record<
       section: "CANAL DE DENÚNCIAS",
       den: true,
       items: [
-        ["D1", "Caixa de denúncias", "4"],
+        ["D1", "Caixa de denúncias"],
         ["D2", "Caso aberto"],
         ["D3", "Resultado da apuração"],
         ["D4", "Revelação de identidade"],
@@ -130,7 +130,7 @@ const MENUS: Record<
       section: "CANAL DE DENÚNCIAS",
       den: true,
       items: [
-        ["D1", "Designados a mim", "2"],
+        ["D1", "Designados a mim"],
         ["D2", "Caso aberto"],
       ],
     },
@@ -143,7 +143,7 @@ const MENUS: Record<
     {
       section: "ADMINISTRAÇÃO",
       items: [
-        ["A1", "Organização e filas", "4"],
+        ["A1", "Organização e filas"],
         ["A2", "Formulários e classificação"],
         ["A3", "Fluxos e prazos"],
         ["A4", "Textos e notificações"],
@@ -163,7 +163,7 @@ const MENUS: Record<
     },
     {
       section: "AUDITORIA",
-      items: [["G2", "Alertas técnicos", "1"]],
+      items: [["G2", "Alertas técnicos"]],
     },
     {
       section: "AJUDA",
@@ -175,7 +175,7 @@ const MENUS: Record<
       section: "AUDITORIA",
       items: [
         ["G1", "Trilha de auditoria"],
-        ["G2", "Alertas de segurança", "3"],
+        ["G2", "Alertas de segurança"],
         ["G3", "Anexos bloqueados"],
       ],
     },
@@ -184,6 +184,32 @@ const MENUS: Record<
       items: [["H1", "Central de ajuda"]],
     },
   ],
+};
+
+const ENABLED_SCREENS = new Set<string>([
+  "O1", // Triagem
+  "O2", // Caixa de entrada
+  "O3", // Registrar atendimento
+  "O4", // Tratamento da manifestação (detalhe do protocolo)
+  "G3", // Anexos bloqueados
+  "A1", // Organização e filas
+  "A2", // Formulários e classificação
+  "A3", // Fluxos e prazos
+  "D1", // Caixa de denúncias
+  "D2", // Caso de denúncia
+  "D3", // Resultado da apuração
+  "D4", // Revelação de identidade
+]);
+
+const isScreenEnabled = (id: string) => ENABLED_SCREENS.has(id);
+
+const getFirstEnabledScreen = (roleKey: RoleKey): string | null => {
+  for (const group of MENUS[roleKey]) {
+    for (const [id] of group.items) {
+      if (isScreenEnabled(id)) return id;
+    }
+  }
+  return null;
 };
 
 type TriageItem = {
@@ -283,7 +309,11 @@ export function InternalSystem({
   initialRole?: RoleKey;
 }) {
   const [role, setRole] = useState<RoleKey>(initialRole);
-  const [screen, setScreen] = useState<string>(initialRole === "admin" ? "A1" : "O1");
+  const [screen, setScreen] = useState<string>(() => getFirstEnabledScreen(initialRole) ?? "O1");
+  const navigateToScreen = (next: string) => {
+    if (!isScreenEnabled(next)) return;
+    setScreen(next);
+  };
   const [unit, setUnit] = useState("Empresa 1/GO");
   const [searchQuery, setSearchQuery] = useState("");
   const [modal, setModal] = useState<string | null>(null);
@@ -304,6 +334,7 @@ export function InternalSystem({
   const [o4AudioPlaying, setO4AudioPlaying] = useState(false);
   const [o3Channel, setO3Channel] = useState("Telefone · Central de Relacionamento 0800");
   const [o3Anon, setO3Anon] = useState(false);
+  const [o3Cpf, setO3Cpf] = useState("315.207.664-08");
   const [o3Relato, setO3Relato] = useState(
     "O cliente informa que agendou consultoria de precificação para 28/10 e o consultor não compareceu. Remarcou para 31/10 e novamente não houve atendimento. Pede um novo horário ainda nesta semana.",
   );
@@ -316,17 +347,106 @@ export function InternalSystem({
   const [o2ClosedPeriod, setO2ClosedPeriod] = useState("");
   const [o2SlaAsc, setO2SlaAsc] = useState(true);
   const [o2CheckedProts, setO2CheckedProts] = useState<string[]>([]);
+  const [o2BulkAssignee, setO2BulkAssignee] = useState("Ana Paula");
+  const [o2RespOverrides, setO2RespOverrides] = useState<Record<string, string>>({});
+  const [o4Forwards, setO4Forwards] = useState([
+    { area: "Unidade de Capacitação — Empresa 1/GO", interlocutor: "Rafael Lima", deadline: "31/10/2026" },
+  ]);
+  const [o4ResentInvite, setO4ResentInvite] = useState(false);
+  const [r1Feedback, setR1Feedback] = useState<string | null>(null);
   const [archiveType, setArchiveType] = useState<"Spam" | "Duplicada">("Spam");
-  const [d2Tab, setD2Tab] = useState<"a" | "e" | "n" | "c" | "h">("a");
+  const [d2Tab, setD2Tab] = useState<"c" | "n" | "h">("c");
+  const [d2SelectedEvidence, setD2SelectedEvidence] = useState<string>("mensagens_whatsapp.pdf");
+  const [d2CustodyOpen, setD2CustodyOpen] = useState<boolean>(true);
+  const [d1View, setD1View] = useState<string>("Todas");
+  const [d2CaseMode, setD2CaseMode] = useState<"normal" | "nova" | "critico">("normal");
+  const [d2CustodyApproved, setD2CustodyApproved] = useState(false);
+  const [d2LinkedThirdParty, setD2LinkedThirdParty] = useState(false);
+  const [d2ActionMsg, setD2ActionMsg] = useState<string | null>(null);
+  const [d2RiskProb, setD2RiskProb] = useState<"Baixa" | "Média" | "Alta">("Alta");
+  const [d2RiskImpact, setD2RiskImpact] = useState<"Leve" | "Moderado" | "Grave" | "Crítico">("Grave");
+  const [d2DecisionNote, setD2DecisionNote] = useState(
+    "Decidido em 03/11/2026 por Helena Costa: apuração aberta.",
+  );
+  const [d2Notes, setD2Notes] = useState([
+    { author: "Helena Costa", time: "03/11 às 11:30", text: "Pedir à Unidade de Compras da Empresa 1/BA a íntegra dos processos de cotação de agosto e setembro." },
+    { author: "Otávio Brandão", time: "03/11 às 12:05", text: "A Alfa Eventos tem o mesmo endereço comercial de uma das concorrentes (Beta Produções). Verificar sócios." },
+  ]);
+  const [d2NewNote, setD2NewNote] = useState("");
+  const [d2Chat, setD2Chat] = useState([
+    { from: "Denunciante anônimo · 03/11 10:41", me: false, text: "Relato enviado pelo portal." },
+    { from: "Comissão de Ética · 03/11 14:10", me: true, text: "Obrigado pelo relato. Você consegue dizer as datas das mensagens em que o coordenador pede as propostas de cobertura?" },
+    { from: "Denunciante anônimo · 03/11 16:52", me: false, text: "Foram em 12/08 e 03/09. Mandei o print das duas no arquivo das mensagens." },
+  ]);
+  const [d2NewMsg, setD2NewMsg] = useState("");
   const [d3Conclusion, setD3Conclusion] = useState("Parcialmente procedente");
+  const [d3Penalties, setD3Penalties] = useState([
+    { author: "Marcos A. Ferreira", type: "Suspensão de 15 dias", date: "28/11/2026", doc: "Portaria CEN nº 14/2026" },
+    { author: "Alfa Eventos Ltda.", type: "Impedimento de contratar por 2 anos", date: "28/11/2026", doc: "Decisão DIREX nº 77/2026" },
+  ]);
+  const [d3NewAuthor, setD3NewAuthor] = useState("");
+  const [d3NewType, setD3NewType] = useState("");
+  const [d3NewDoc, setD3NewDoc] = useState("");
+  const [d3AddingPenalty, setD3AddingPenalty] = useState(false);
+  const [d3DraftMsg, setD3DraftMsg] = useState<string | null>(null);
+  const [d4Justification, setD4Justification] = useState("");
+  const [d4Deadline, setD4Deadline] = useState("7 dias");
+  const [d4Unlocked, setD4Unlocked] = useState(false);
+  const [d4Requests, setD4Requests] = useState<
+    Array<{
+      status: "Aguardando resposta" | "Recusado pela denunciante";
+      date: string;
+      author?: string;
+      deadlineDate?: string;
+      note?: string;
+    }>
+  >([
+    {
+      status: "Aguardando resposta",
+      date: "05/11/2026",
+      author: "Helena Costa",
+      deadlineDate: "12/11/2026",
+    },
+    {
+      status: "Recusado pela denunciante",
+      date: "12/09/2026",
+      note: "Identidade mantida oculta",
+    },
+  ]);
   const [a1Tab, setA1Tab] = useState<"f" | "e" | "u" | "p" | "t">("f");
   const [a2Tab, setA2Tab] = useState<"c" | "t" | "n" | "m" | "x">("c");
   const [a3Tab, setA3Tab] = useState<"f" | "p" | "c" | "d">("f");
   const [c1Tab, setC1Tab] = useState<"l" | "e" | "s" | "r">("l");
+  const [c1Subject, setC1Subject] = useState("Conte como foi o seu Empretec");
+  const [c1Sender, setC1Sender] = useState("Ouvidoria Empresa 1 <ouvidoria@empresa1.com.br>");
+  const [c1SegExtraRule, setC1SegExtraRule] = useState(false);
+  const [c1StatusMsg, setC1StatusMsg] = useState<string | null>(null);
+  const [f2ReportType, setF2ReportType] = useState<"nps" | "comunicacao" | "melhorias">("nps");
+  const [f3Format, setF3Format] = useState<"CSV" | "XLSX">("CSV");
+  const [f3Groups, setF3Groups] = useState<string[]>([
+    "Identificação",
+    "Classificação",
+    "Prazos e status",
+    "Manifestante",
+    "Encaminhamentos",
+    "Pesquisa de satisfação",
+  ]);
+  const [f4Table, setF4Table] = useState("manifestacao");
+  const [g1UserFilter, setG1UserFilter] = useState("Todos");
+  const [g1OpFilter, setG1OpFilter] = useState("Todas");
+  const [g1Search, setG1Search] = useState("");
+  const [g2TreatedAlerts, setG2TreatedAlerts] = useState<string[]>([]);
+  const [g2ActiveAlert, setG2ActiveAlert] = useState<string>("");
+  const [g2Incidents, setG2Incidents] = useState<Array<{ title: string; date: string; deadline: string }>>([]);
   const [h1Tab, setH1Tab] = useState<"op" | "gest" | "int" | "et">("op");
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth > 1024 : true,
+  );
   const searchRef = useRef<HTMLInputElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const mainAreaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -348,26 +468,48 @@ export function InternalSystem({
     .join("")
     .toUpperCase();
   const isDenScreen = ["D1", "D2", "D3", "D4"].includes(screen);
+  const isD2FullLayout =
+    screen === "D2" && (d2CaseMode === "normal" || (d2CaseMode === "critico" && d2CustodyApproved));
 
-  const ACTIVE_SCREENS = new Set(["A1", "A2", "O1", "O2", "O3", "O4", "G3"]);
+  useLayoutEffect(() => {
+    const layoutEl = layoutRef.current;
+    const mainEl = mainAreaRef.current;
+    if (!layoutEl || !mainEl) return;
 
-  const navigateScreen = (nextScreen: string) => {
-    if (ACTIVE_SCREENS.has(nextScreen)) {
-      setScreen(nextScreen);
-    }
-  };
+    const syncToggleTop = () => {
+      const heading =
+        mainEl.querySelector<HTMLElement>(".int-page-head h1") ??
+        mainEl.querySelector<HTMLElement>(".internal-workspace h1");
+      if (!heading) return;
+      const layoutRect = layoutEl.getBoundingClientRect();
+      const headingRect = heading.getBoundingClientRect();
+      const toggleBtn = layoutEl.querySelector<HTMLElement>(".internal-sidebar-toggle");
+      const toggleHeight = toggleBtn?.offsetHeight || 44;
+      const top = Math.max(
+        12,
+        Math.round(headingRect.top - layoutRect.top + headingRect.height / 2 - toggleHeight / 2),
+      );
+      layoutEl.style.setProperty("--sidebar-toggle-top", `${top}px`);
+    };
+
+    syncToggleTop();
+    const rafId = window.requestAnimationFrame(syncToggleTop);
+    const observer = new ResizeObserver(syncToggleTop);
+    observer.observe(mainEl);
+    window.addEventListener("resize", syncToggleTop);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener("resize", syncToggleTop);
+    };
+  }, [screen, role, d2CaseMode, d2CustodyApproved, isDenScreen, sidebarOpen]);
 
   const handleRoleChange = (nextRole: RoleKey) => {
+    const firstItem = getFirstEnabledScreen(nextRole);
+    if (!firstItem) return;
     setRole(nextRole);
-    const firstActive = MENUS[nextRole]
-      .flatMap((g) => g.items)
-      .find(([id]) => ACTIVE_SCREENS.has(id))?.[0];
-    const fallbackItem = MENUS[nextRole][0]?.items[0]?.[0];
-    if (firstActive) {
-      setScreen(firstActive);
-    } else if (fallbackItem) {
-      setScreen(fallbackItem);
-    }
+    setScreen(firstItem);
   };
 
   const updateTriageField = (prot: string, field: "nat" | "cat" | "un", value: string) => {
@@ -419,67 +561,109 @@ export function InternalSystem({
     sortedTriage.find((item) => item.prot === selectedTriageProt) ?? sortedTriage[0];
 
   return (
-    <div className="internal-layout">
-      <aside className="internal-sidebar" aria-label="Menu do perfil">
-        <div className="internal-brand-wrap">
-          <button type="button" className="internal-logo-box" onClick={() => goPublic("home")}>
-            LOGO DA EMPRESA
-          </button>
-          <p className="internal-brand-sub">Ouvidoria e Canal de Denúncias</p>
-        </div>
+    <div
+      ref={layoutRef}
+      className={`internal-layout${isDenScreen ? " has-den-strip" : ""}${isD2FullLayout ? " d2-full-layout" : ""}${sidebarOpen ? "" : " sidebar-collapsed"}`}
+    >
+      {sidebarOpen && (
+        <div
+          className="internal-sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-        <nav className="internal-nav" aria-label="Menu principal interno">
-          {MENUS[role].map((group) => (
-            <div className="internal-nav-group" key={group.section}>
-              <span className="internal-nav-section">{group.section}</span>
-              {group.items.map(([id, label, badge]) => {
-                const isActiveScreen = ACTIVE_SCREENS.has(id);
+      <aside className="internal-sidebar" aria-label="Menu do perfil">
+        <div className="internal-sidebar-clip">
+          <div className="internal-sidebar-inner">
+            <div className="internal-brand-wrap">
+              <button type="button" className="internal-logo-box" onClick={() => goPublic("home")}>
+                LOGO DA EMPRESA
+              </button>
+              <p className="internal-brand-sub">Ouvidoria e Canal de Denúncias</p>
+            </div>
+
+            <nav className="internal-nav" aria-label="Menu principal interno">
+              {MENUS[role].map((group) => {
+                const groupHasEnabled = group.items.some(([id]) => isScreenEnabled(id));
                 return (
-                  <button
-                    key={id + label}
-                    type="button"
-                    disabled={!isActiveScreen}
-                    title={!isActiveScreen ? "Tela inativa" : undefined}
-                    className={`internal-nav-item ${screen === id ? "active" : ""} ${!isActiveScreen ? "inactive" : ""} ${group.den ? "den-item" : ""}`}
-                    onClick={() => isActiveScreen && setScreen(id)}
+                  <div
+                    className={`internal-nav-group${groupHasEnabled ? "" : " all-disabled"}`}
+                    key={group.section}
                   >
-                    <span>{label}</span>
-                    {badge !== undefined && <span className="internal-nav-badge">{badge}</span>}
-                  </button>
+                    <span className="internal-nav-section">{group.section}</span>
+                    {group.items.map(([id, label]) => {
+                      const enabled = isScreenEnabled(id);
+                      return (
+                        <button
+                          key={id + label}
+                          type="button"
+                          disabled={!enabled}
+                          aria-disabled={!enabled}
+                          title={enabled ? undefined : "Tela desativada"}
+                          className={`internal-nav-item ${screen === id ? "active" : ""} ${group.den ? "den-item" : ""} ${!enabled ? "is-disabled" : ""}`}
+                          onClick={() => {
+                            if (!enabled) return;
+                            navigateToScreen(id);
+                            if (window.innerWidth <= 1024) setSidebarOpen(false);
+                          }}
+                        >
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
-            </div>
-          ))}
-        </nav>
+            </nav>
 
-        <div className="internal-sidebar-footer">
-          <p>
-            Ver como: <b>{userName}</b>
-          </p>
-          <span>{userTitle}</span>
-          <select
-            className="internal-role-select"
-            value={role}
-            aria-label="Alternar perfil de visualização"
-            onChange={(e) => handleRoleChange(e.target.value as RoleKey)}
-          >
-            {ROLES.map(([k, l]) => (
-              <option key={k} value={k}>
-                Perfil: {l}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="internal-portal-switch"
-            onClick={() => goPublic("home")}
-          >
-            ← Voltar ao Portal Público
-          </button>
+            <div className="internal-sidebar-footer">
+              <p>
+                Ver como: <b>{userName}</b>
+              </p>
+              <span>{userTitle}</span>
+              <select
+                className="internal-role-select"
+                value={role}
+                aria-label="Alternar perfil de visualização"
+                onChange={(e) => handleRoleChange(e.target.value as RoleKey)}
+              >
+                {ROLES.map(([k, l]) => {
+                  const hasEnabled = getFirstEnabledScreen(k) !== null;
+                  return (
+                    <option key={k} value={k} disabled={!hasEnabled}>
+                      Perfil: {l}
+                      {hasEnabled ? "" : " (desativado)"}
+                    </option>
+                  );
+                })}
+              </select>
+              <button
+                type="button"
+                className="internal-portal-switch"
+                onClick={() => goPublic("home")}
+              >
+                ← Voltar ao Portal Público
+              </button>
+            </div>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className="internal-sidebar-toggle"
+          aria-label={sidebarOpen ? "Fechar menu lateral" : "Abrir menu lateral"}
+          aria-expanded={sidebarOpen}
+          title={sidebarOpen ? "Fechar menu" : "Abrir menu"}
+          onClick={() => setSidebarOpen((prev) => !prev)}
+        >
+          <span className="material-symbols-outlined">
+            {sidebarOpen ? "left_panel_close" : "left_panel_open"}
+          </span>
+        </button>
       </aside>
 
-      <div className="internal-main-area">
+      <div ref={mainAreaRef} className="internal-main-area">
         <header className="internal-topbar">
           <div className="internal-topbar-left">
             <label className="internal-unit-select" aria-label="Unidade">
@@ -522,10 +706,11 @@ export function InternalSystem({
             <button
               type="button"
               className="internal-icon-btn"
-              disabled
-              style={{ opacity: 0.45, cursor: "not-allowed" }}
-              title="Central de ajuda inativa"
-              aria-label="Central de ajuda inativa"
+              disabled={!isScreenEnabled("H1")}
+              aria-disabled={!isScreenEnabled("H1")}
+              title={isScreenEnabled("H1") ? "Ajuda desta tela" : "Central de ajuda (tela desativada)"}
+              aria-label={isScreenEnabled("H1") ? "Ajuda desta tela" : "Central de ajuda desativada"}
+              onClick={() => navigateToScreen("H1")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10" />
@@ -576,9 +761,14 @@ export function InternalSystem({
                   <button
                     type="button"
                     role="menuitem"
-                    disabled
-                    style={{ opacity: 0.45, cursor: "not-allowed" }}
-                    title="Tela inativa"
+                    disabled={!isScreenEnabled("H1")}
+                    aria-disabled={!isScreenEnabled("H1")}
+                    title={isScreenEnabled("H1") ? undefined : "Tela desativada"}
+                    onClick={() => {
+                      if (!isScreenEnabled("H1")) return;
+                      setUserMenuOpen(false);
+                      navigateToScreen("H1");
+                    }}
                   >
                     Central de ajuda
                   </button>
@@ -625,26 +815,10 @@ export function InternalSystem({
         )}
 
         <main className="internal-workspace">
-          {!ACTIVE_SCREENS.has(screen) ? (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1>Tela inativa</h1>
-                </div>
-              </div>
-              <section className="int-card">
-                <p style={{ margin: 0, color: "#475569" }}>
-                  Esta tela está inativa no momento. As telas ativas são: <b>A1</b> (Organização e
-                  usuários), <b>A2</b> (Formulários e classificação), <b>O1</b> (Triagem),{" "}
-                  <b>O2</b> (Caixa de entrada), <b>O3</b> (Registrar atendimento), <b>O4</b>{" "}
-                  (Tratamento) e <b>G3</b> (Anexos bloqueados).
-                </p>
-              </section>
-            </div>
-          ) : (
+          {isScreenEnabled(screen) && (
             <>
-              {/* ================= O1: TRIAGEM ================= */}
-              {screen === "O1" && (
+          {/* ================= O1: TRIAGEM ================= */}
+          {screen === "O1" && (
             <div className="int-page">
               <div className="int-page-head">
                 <div>
@@ -1163,14 +1337,14 @@ export function InternalSystem({
           {/* ================= O2: CAIXA DE ENTRADA ================= */}
           {screen === "O2" && (() => {
             const o2Rows = [
-              { tone: "r", sla: "Vencida há 1 dia", slaDays: -1, prot: "2026-000098", ch: "E-mail", nat: "Reclamação", cat: "Financeiro › Cobranças", person: "João Pedro Alves", status: "Aguardando área", resp: "Ana Paula" },
-              { tone: "y", sla: "3 dias úteis", slaDays: 3, prot: "2026-000117", ch: "WhatsApp", nat: "Solicitação", cat: "Atendimento › 2ª via", person: "Anônimo", status: "Aguardando manifestante", resp: "Ana Paula" },
-              { tone: "g", sla: "8 dias úteis", slaDays: 8, prot: "2026-000126", ch: "Portal", nat: "Sugestão", cat: "Eventos › Programação", person: "Renata Lopes", status: "Em tratamento", resp: "Diego Martins" },
-              { tone: "g", sla: "9 dias úteis", slaDays: 9, prot: "2026-000128", ch: "Telefone 0800", nat: "Reclamação", cat: "Consultoria › Agendamento", person: "Marcelo Vieira", status: "Aguardando área", resp: "Ana Paula" },
-              { tone: "g", sla: "11 dias úteis", slaDays: 11, prot: "2026-000129", ch: "Presencial", nat: "Elogio", cat: "Atendimento › Presencial", person: "Sônia Ramos", status: "Em tratamento", resp: "Diego Martins" },
-              { tone: "g", sla: "12 dias úteis", slaDays: 12, prot: "2026-000130", ch: "Portal", nat: "Consulta ao Código de Ética", cat: "Conduta › Brindes", person: "Felipe Andrade", status: "Em tratamento", resp: "Ana Paula" },
-              { tone: "g", sla: "14 dias úteis", slaDays: 14, prot: "2026-000131", ch: "Portal", nat: "Reclamação", cat: "Capacitação › Inscrição", person: "Lívia Castro", status: "Em tratamento", resp: "" },
-              { tone: "g", sla: "17 dias", slaDays: 17, prot: "2026-000123", ch: "Portal", nat: "Reclamação", cat: "Capacitação › Inscrição", person: "Carla Mendes de Souza", status: "Minuta recebida", resp: "Ana Paula" },
+              { tone: "r", sla: "Vencida há 1 dia", slaDays: -1, prot: "2026-000098", uf: "GO", created: "15/10/2026", ch: "E-mail", nat: "Reclamação", cat: "Financeiro › Cobranças", person: "João Pedro Alves", status: "Aguardando área", resp: o2RespOverrides["2026-000098"] ?? "Ana Paula" },
+              { tone: "y", sla: "3 dias úteis", slaDays: 3, prot: "2026-000117", uf: "GO", created: "20/10/2026", ch: "WhatsApp", nat: "Solicitação", cat: "Atendimento › 2ª via", person: "Anônimo", status: "Aguardando manifestante", resp: o2RespOverrides["2026-000117"] ?? "Ana Paula" },
+              { tone: "g", sla: "8 dias úteis", slaDays: 8, prot: "2026-000126", uf: "GO", created: "25/10/2026", ch: "Portal", nat: "Sugestão", cat: "Eventos › Programação", person: "Renata Lopes", status: "Em tratamento", resp: o2RespOverrides["2026-000126"] ?? "Diego Martins" },
+              { tone: "g", sla: "9 dias úteis", slaDays: 9, prot: "2026-000128", uf: "GO", created: "27/10/2026", ch: "Telefone 0800", nat: "Reclamação", cat: "Consultoria › Agendamento", person: "Marcelo Vieira", status: "Aguardando área", resp: o2RespOverrides["2026-000128"] ?? "Ana Paula" },
+              { tone: "g", sla: "11 dias úteis", slaDays: 11, prot: "2026-000129", uf: "BA", created: "29/10/2026", ch: "Presencial", nat: "Elogio", cat: "Atendimento › Presencial", person: "Sônia Ramos", status: "Em tratamento", resp: o2RespOverrides["2026-000129"] ?? "Diego Martins" },
+              { tone: "g", sla: "12 dias úteis", slaDays: 12, prot: "2026-000130", uf: "SP", created: "30/10/2026", ch: "Portal", nat: "Consulta ao Código de Ética", cat: "Conduta › Brindes", person: "Felipe Andrade", status: "Em tratamento", resp: o2RespOverrides["2026-000130"] ?? "Ana Paula" },
+              { tone: "g", sla: "14 dias úteis", slaDays: 14, prot: "2026-000131", uf: "GO", created: "01/11/2026", ch: "Portal", nat: "Reclamação", cat: "Capacitação › Inscrição", person: "Lívia Castro", status: "Em tratamento", resp: o2RespOverrides["2026-000131"] ?? "" },
+              { tone: "g", sla: "17 dias", slaDays: 17, prot: "2026-000123", uf: "GO", created: "21/10/2026", ch: "Portal", nat: "Reclamação", cat: "Capacitação › Inscrição", person: "Carla Mendes de Souza", status: "Minuta recebida", resp: o2RespOverrides["2026-000123"] ?? "Ana Paula" },
             ];
             const norm = (s: string) =>
               s
@@ -1184,6 +1358,9 @@ export function InternalSystem({
                 if (inboxView === "Aguardando área" && r.status !== "Aguardando área") return false;
                 if (inboxView === "Aguardando manifestante" && r.status !== "Aguardando manifestante") return false;
                 if (inboxView === "Minuta recebida" && r.status !== "Minuta recebida") return false;
+                if (o2UfFilter && o2UfFilter !== "Todas" && r.uf !== o2UfFilter) return false;
+                if (o2CreatedPeriod.trim() && !o2CreatedPeriod.includes("01/10/2026") && !r.created.includes(o2CreatedPeriod.trim())) return false;
+                if (o2ClosedPeriod.trim() && r.status !== "Encerrada") return false;
                 if (o2ChannelFilter !== "Todos" && r.ch !== o2ChannelFilter) return false;
                 if (o2NatureFilter !== "Todas" && r.nat !== o2NatureFilter) return false;
                 const q = norm(o2TextFilter.trim());
@@ -1202,7 +1379,7 @@ export function InternalSystem({
                   </div>
                   <div className="button-row">
                     <button className="button secondary compact" onClick={() => setScreen("O1")}>
-                      Triagem (12)
+                      Triagem
                     </button>
                     <button className="button primary compact" onClick={() => setScreen("O3")}>
                       Registrar atendimento
@@ -1332,13 +1509,20 @@ export function InternalSystem({
                             · {o2CheckedProts.length}{" "}
                             {o2CheckedProts.length === 1 ? "selecionado" : "selecionados"}
                           </span>
-                          <button type="button" className="button secondary compact">
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => setModal("atribuirLote")}
+                          >
                             Atribuir responsável
                           </button>
                           <button
                             type="button"
                             className="button secondary compact"
-                            onClick={() => setScreen("F3")}
+                            disabled={!isScreenEnabled("F3")}
+                            aria-disabled={!isScreenEnabled("F3")}
+                            title={isScreenEnabled("F3") ? undefined : "Tela desativada"}
+                            onClick={() => navigateToScreen("F3")}
                           >
                             Exportar seleção
                           </button>
@@ -1548,7 +1732,9 @@ export function InternalSystem({
                       <label>
                         CPF do manifestante
                         <input
-                          defaultValue="315.207.664-08"
+                          value={o3Cpf}
+                          onChange={(e) => setO3Cpf(e.target.value)}
+                          placeholder="000.000.000-00"
                           disabled={o3Anon}
                         />
                       </label>
@@ -1574,7 +1760,7 @@ export function InternalSystem({
                         />
                       </label>
                     </div>
-                    {!o3Anon && (
+                    {!o3Anon && o3Cpf.replace(/\D/g, "") === "31520766408" && (
                       <div className="o3-cpf-alert">
                         <div className="o3-cpf-alert-head">
                           <span className="material-symbols-outlined">schedule</span>
@@ -1815,9 +2001,13 @@ export function InternalSystem({
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={!isScreenEnabled("O5")}
+                          aria-disabled={!isScreenEnabled("O5")}
+                          title={isScreenEnabled("O5") ? undefined : "Tela desativada"}
                           onClick={() => {
+                            if (!isScreenEnabled("O5")) return;
                             setO4MoreOpen(false);
-                            setScreen("O5");
+                            navigateToScreen("O5");
                           }}
                         >
                           <span className="material-symbols-outlined">lightbulb</span>
@@ -2103,6 +2293,20 @@ export function InternalSystem({
                             </div>
                           </li>
                           <li>
+                            <span className="when">23/10 09:05</span>
+                            <div>
+                              <b>Classificação alterada</b>
+                              <p className="field-hint" style={{ fontFamily: "monospace" }}>
+                                categoria:{" "}
+                                <del style={{ color: "var(--red)" }}>Cursos online</del> →{" "}
+                                <ins style={{ color: "var(--green)", textDecoration: "none" }}>
+                                  Cursos presenciais
+                                </ins>
+                              </p>
+                              <p className="field-hint">Ana Paula Ribeiro (RN-09)</p>
+                            </div>
+                          </li>
+                          <li>
                             <span className="when">21/10 15:10</span>
                             <div>
                               <b>Triagem confirmada</b>
@@ -2122,6 +2326,36 @@ export function InternalSystem({
                       </li>
                     </ul>
                   </section>
+
+                  <div className="two-cols">
+                    <details className="int-card" open>
+                      <summary style={{ cursor: "pointer", fontWeight: 700 }}>
+                        Notas internas restritas (2)
+                      </summary>
+                      <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <p style={{ fontSize: "13px", margin: 0 }}>
+                          <b>Diego Martins · 22/10:</b> a Central informou que o boleto caiu na conta
+                          errada do convênio. Não citar na resposta.
+                        </p>
+                        <p className="field-hint" style={{ margin: 0 }}>
+                          Invisível a interlocutores e ao manifestante (RN-27).
+                        </p>
+                      </div>
+                    </details>
+                    <details className="int-card" open>
+                      <summary style={{ cursor: "pointer", fontWeight: 700 }}>
+                        Evidências restritas (1)
+                      </summary>
+                      <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <p style={{ fontSize: "13px", margin: 0 }}>
+                          <b>extrato_conciliacao_out.xlsx</b> · incluído por Ana Paula · 24/10
+                        </p>
+                        <p className="field-hint" style={{ margin: 0 }}>
+                          Repositório restrito da Ouvidoria; não liberado à área (RN-27).
+                        </p>
+                      </div>
+                    </details>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2255,6 +2489,11 @@ export function InternalSystem({
                   <i /> Responder até 31/10/2026 · 1 dia útil
                 </span>
               </div>
+              {r1Feedback && (
+                <div className="int-alert info" role="status">
+                  <span>{r1Feedback}</span>
+                </div>
+              )}
               <div className="two-cols">
                 <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                   <section className="int-card">
@@ -2272,6 +2511,16 @@ export function InternalSystem({
                       boleto no mesmo dia e até agora não recebi a confirmação da vaga…
                     </p>
                   </section>
+                  <section className="int-card">
+                    <h3>Anexos liberados pela Ouvidoria</h3>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px", fontSize: "13px" }}>
+                      <span>· comprovante_pagamento.pdf</span>
+                      <span>· print_email_inscricao.png</span>
+                    </div>
+                    <p className="field-hint" style={{ marginTop: "8px" }}>
+                      Você vê apenas os anexos liberados pela Ouvidoria (RN-27).
+                    </p>
+                  </section>
                 </div>
                 <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <h3>Minuta de resposta</h3>
@@ -2280,8 +2529,20 @@ export function InternalSystem({
                     defaultValue="Confirmamos a vaga da manifestante na turma Empretec de 18 a 23/11. O pagamento foi localizado: o boleto foi compensado em 03/10 na conta do convênio e já foi conciliado. A confirmação foi reenviada para carla.mendes@gmail.com hoje."
                   />
                   <div className="button-row" style={{ justifyContent: "flex-end" }}>
-                    <button className="button secondary compact">Não é da minha área</button>
-                    <button className="button secondary compact">Pedir prorrogação</button>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => setModal("r1NaoArea")}
+                    >
+                      Não é da minha área
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => setModal("r1Prorrog")}
+                    >
+                      Pedir prorrogação
+                    </button>
                     <button className="button primary compact" onClick={() => setScreen("O4")}>
                       Devolver à Ouvidoria
                     </button>
@@ -2344,259 +2605,1306 @@ export function InternalSystem({
           )}
 
           {/* ================= D1..D4: CANAL DE DENÚNCIAS INTERNO ================= */}
-          {screen === "D1" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1 style={{ color: "var(--red)" }}>Caixa de denúncias</h1>
+          {screen === "D1" && (() => {
+            const d1Rows = [
+              { prot: "2026-000141", mode: "nova" as const, view: "Novas", tone: "", sla: "Ainda não aberta", crit: "Nova · convertida", badge: "red", theme: "A classificar", unit: "Empresa 1/MG", date: "10/11/2026", resp: "Comissão padrão" },
+              { prot: "2026-000140", mode: "normal" as const, view: "Em apuração", tone: "g", sla: "60 dias · 02/01/2027", crit: "Alta", badge: "red", theme: "Licitações e contratos", unit: "Empresa 1/BA", date: "03/11/2026", resp: "Helena Costa" },
+              { prot: "2026-000102", mode: "critico" as const, view: "Críticas", tone: "y", sla: "9 dias · 12/11/2026", crit: "Crítica · dupla custódia", badge: "red", theme: "Conflito de interesse", unit: "Empresa 1 Nacional", date: "14/09/2026", resp: "Comissão Nacional" },
+              { prot: "2026-000091", mode: "normal" as const, view: "Prazo vencendo", tone: "y", sla: "5 dias · 08/11/2026", crit: "Média", badge: "amber", theme: "Assédio moral", unit: "Empresa 1/MG", date: "02/09/2026", resp: "Helena Costa", target: "D4" },
+              { prot: "2026-000079", mode: "normal" as const, view: "Em apuração", tone: "r", sla: "Vencido há 2 dias", crit: "Alta", badge: "red", theme: "Vantagem indevida", unit: "Empresa 1/MG", date: "18/08/2026", resp: "Otávio Brandão" },
+            ];
+            const filteredD1 = d1View === "Todas" ? d1Rows : d1Rows.filter((r) => r.view === d1View);
+            return (
+              <div className="int-page">
+                <div className="int-page-head">
+                  <div>
+                    <h1 style={{ color: "var(--red)" }}>Caixa de denúncias</h1>
+                  </div>
+                </div>
+                <div className="adm-underline-tabs">
+                  {[
+                    "Todas",
+                    "Novas",
+                    "Em apuração",
+                    "Prazo vencendo",
+                    "Críticas",
+                    "Encerradas",
+                  ].map((l) => {
+                    const count =
+                      l === "Todas"
+                        ? d1Rows.length
+                        : d1Rows.filter((r) => r.view === l).length;
+                    return (
+                      <button
+                        key={l}
+                        type="button"
+                        className={d1View === l ? "active denuncias-tab" : "denuncias-tab"}
+                        onClick={() => setD1View(l)}
+                      >
+                        {l} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="complaint-notice" style={{ marginTop: 0 }}>
+                  <span>
+                    Casos em que você tem conflito de interesse não aparecem nesta lista, na busca,
+                    nos contadores nem nos relatórios (RN-33).
+                  </span>
+                </div>
+                <div className="int-table-wrap">
+                  <table className="int-table">
+                    <thead>
+                      <tr>
+                        <th>PRAZO DE APURAÇÃO</th>
+                        <th>PROTOCOLO</th>
+                        <th>CRITICIDADE</th>
+                        <th>TEMA</th>
+                        <th>UNIDADE</th>
+                        <th>RECEBIDA</th>
+                        <th>RESPONSÁVEL</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredD1.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="field-hint">
+                            Nenhum caso nesta visão no momento.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredD1.map((row) => (
+                          <tr
+                            key={row.prot}
+                            className="clickable-row"
+                            onClick={() => {
+                              setD2ActionMsg(null);
+                              if (row.target === "D4") {
+                                setScreen("D4");
+                              } else {
+                                setD2CaseMode(row.mode);
+                                setScreen("D2");
+                              }
+                            }}
+                          >
+                            <td>
+                              <span className={`int-sem ${row.tone}`}>
+                                <i /> {row.sla}
+                              </span>
+                            </td>
+                            <td className="protocol-number">{row.prot}</td>
+                            <td>
+                              <span className={`int-badge ${row.badge}`}>{row.crit}</span>
+                            </td>
+                            <td>{row.theme}</td>
+                            <td>{row.unit}</td>
+                            <td>{row.date}</td>
+                            <td>{row.resp}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                  <TablePagination />
                 </div>
               </div>
-              <div className="int-views-row">
-                {[
-                  ["4", "Novas"],
-                  ["9", "Em apuração"],
-                  ["2", "Prazo vencendo"],
-                  ["3", "Críticas"],
-                  ["61", "Encerradas"],
-                ].map(([n, l], idx) => (
-                  <button
-                    key={l}
-                    type="button"
-                    className={`int-view-card ${idx === 0 ? "active" : ""}`}
-                  >
-                    <b>{n}</b>
-                    <span>{l}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="complaint-notice" style={{ marginTop: 0 }}>
-                <span>
-                  Casos em que você tem conflito de interesse não aparecem nesta lista, na busca,
-                  nos contadores nem nos relatórios.
-                </span>
-              </div>
-              <div className="int-table-wrap">
-                <table className="int-table">
-                  <thead>
-                    <tr>
-                      <th>PRAZO DE APURAÇÃO</th>
-                      <th>PROTOCOLO</th>
-                      <th>CRITICIDADE</th>
-                      <th>TEMA</th>
-                      <th>UNIDADE</th>
-                      <th>RECEBIDA</th>
-                      <th>RESPONSÁVEL</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="clickable-row" onClick={() => setScreen("D2")}>
-                      <td>
-                        <span className="int-sem g">
-                          <i /> 60 dias · 02/01/2027
-                        </span>
-                      </td>
-                      <td className="protocol-number">2026-000140</td>
-                      <td>
-                        <span className="int-badge red">Alta</span>
-                      </td>
-                      <td>Licitações e contratos</td>
-                      <td>Empresa 1/BA</td>
-                      <td>03/11/2026</td>
-                      <td>Helena Costa</td>
-                    </tr>
-                    <tr className="clickable-row" onClick={() => setScreen("D4")}>
-                      <td>
-                        <span className="int-sem y">
-                          <i /> 5 dias · 08/11/2026
-                        </span>
-                      </td>
-                      <td className="protocol-number">2026-000091</td>
-                      <td>
-                        <span className="int-badge">Média</span>
-                      </td>
-                      <td>Assédio moral</td>
-                      <td>Empresa 1/MG</td>
-                      <td>02/09/2026</td>
-                      <td>Helena Costa</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <TablePagination />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {screen === "D2" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div className="o4-header-left">
-                  <button
-                    type="button"
-                    className="o4-back-btn"
-                    title="Voltar à caixa de denúncias"
-                    aria-label="Voltar à caixa de denúncias"
-                    onClick={() => setScreen("D1")}
-                  >
-                    <span className="material-symbols-outlined">arrow_back</span>
-                  </button>
-                  <h1 className="protocol-number" style={{ color: "var(--red)" }}>
-                    2026-000140
-                  </h1>
+          {screen === "D2" && (() => {
+            const sendD2Message = () => {
+              if (!d2NewMsg.trim()) return;
+              setD2Chat((prev) => [
+                ...prev,
+                { from: "Comissão de Ética · agora", me: true, text: d2NewMsg.trim() },
+              ]);
+              setD2NewMsg("");
+            };
+
+            const evidences = [
+              {
+                name: "mensagens_whatsapp.pdf",
+                meta: "Denunciante · 03/11",
+                hash: "# 9f2c...a71e",
+                custody: [
+                  ["03/11 10:41", "Incluído", "hash registrado"],
+                  ["03/11 11:02", "Visualizado", "Helena Costa"],
+                  ["03/11 11:05", "Download", "Helena Costa (motivo: análise offline)"],
+                  ["03/11 11:20", "Compartilhado", "Otávio Brandão"],
+                ],
+              },
+              {
+                name: "cotacoes_ago_set.xlsx",
+                meta: "Helena Costa · 03/11",
+                hash: "# 41bd...0c93",
+                custody: [
+                  ["03/11 11:12", "Incluído", "Helena Costa · hash registrado"],
+                  ["03/11 11:25", "Visualizado", "Otávio Brandão"],
+                ],
+              },
+              {
+                name: "contrato_0912_2026.pdf",
+                meta: "Helena Costa · 03/11",
+                hash: "# e07a...5d28",
+                custody: [
+                  ["03/11 11:15", "Incluído", "Helena Costa · hash registrado"],
+                ],
+              },
+            ];
+
+            return (
+              <div className="int-page d2-page">
+                <div className="int-page-head">
+                  <div className="o4-header-left">
+                    <button
+                      type="button"
+                      className="o4-back-btn"
+                      title="Voltar à caixa de denúncias"
+                      aria-label="Voltar à caixa de denúncias"
+                      onClick={() => setScreen("D1")}
+                    >
+                      <span className="material-symbols-outlined">arrow_back</span>
+                    </button>
+                    <h1 className="protocol-number" style={{ color: "var(--red)" }}>
+                      {d2CaseMode === "nova"
+                        ? "2026-000141"
+                        : d2CaseMode === "critico"
+                          ? "2026-000102"
+                          : "2026-000140"}
+                    </h1>
+                    {d2ActionMsg && (
+                      <span className="int-badge green" role="status">
+                        {d2ActionMsg}
+                      </span>
+                    )}
+                  </div>
+                  <div className="button-row" style={{ alignItems: "center" }}>
+                    {d2CaseMode === "normal" && (
+                      <button className="button red compact" onClick={() => setScreen("D3")}>
+                        <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
+                          check_circle
+                        </span>
+                        Registrar resultado da apuração
+                      </button>
+                    )}
+                    <select
+                      className="d2-mode-select"
+                      aria-label="Modo de visualização do caso"
+                      value={d2CaseMode}
+                      onChange={(e) => {
+                        setD2ActionMsg(null);
+                        setD2CaseMode(e.target.value as "normal" | "nova" | "critico");
+                      }}
+                    >
+                      <option value="normal">Em apuração</option>
+                      <option value="nova">Caso novo</option>
+                      <option value="critico">Dupla custódia</option>
+                    </select>
+                  </div>
                 </div>
-                <div className="button-row">
-                  <button className="button red compact" onClick={() => setScreen("D3")}>
-                    Registrar resultado da apuração
-                  </button>
-                </div>
-              </div>
-              <section className="int-card">
-                <strong style={{ color: "var(--red)" }}>
-                  Relato original · não pode ser editado
-                </strong>
-                <p style={{ marginTop: "8px" }}>
-                  Desde agosto, as cotações para eventos da Empresa 1/BA chegam sempre com as mesmas
-                  três empresas e a Alfa Eventos vence todas. Vi mensagens em que o coordenador pede
-                  à Alfa para mandar as outras duas propostas com valores maiores.
-                </p>
-              </section>
-              <div className="adm-underline-tabs">
-                {[
-                  ["a", "Análise"],
-                  ["e", "Evidências (3)"],
-                  ["n", "Notas investigativas (2)"],
-                  ["c", "Comunicação"],
-                  ["h", "Histórico"],
-                ].map(([k, l]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={d2Tab === k ? "active denuncias-tab" : "denuncias-tab"}
-                    onClick={() => setD2Tab(k as any)}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <section className="int-card">
-                {d2Tab === "a" && (
-                  <div className="two-cols">
-                    <div>
-                      <h3>Classificação e risco</h3>
-                      <dl className="privacy-dl" style={{ gridTemplateColumns: "140px 1fr", marginTop: "10px" }}>
-                        <dt>Tema</dt>
-                        <dd>Licitações, contratos e parcerias</dd>
-                        <dt>Prioridade</dt>
-                        <dd>
-                          <b>Alta (Nota 78)</b>
-                        </dd>
-                        <dt>Status</dt>
-                        <dd>Em apuração</dd>
-                      </dl>
-                    </div>
-                    <div>
-                      <h3>Pessoas envolvidas</h3>
-                      <p className="field-hint" style={{ marginTop: "8px" }}>
-                        Marcos A. Ferreira (Gerência · Empresa 1/BA — vinculado e bloqueado de ver o
-                        caso) · Alfa Eventos Ltda. (Terceiro)
+
+                {d2CaseMode === "nova" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    <section className="d2-immutable-banner">
+                      <strong>Relato original · não pode ser editado (RN-08)</strong>
+                      <p>
+                        O analista da agência pediu R$ 500 por fora para aprovar minha participação no
+                        programa de crédito orientado.
                       </p>
+                      <small>
+                        Convertida da Ouvidoria em 10/11/2026 · Comissão padrão · início automático
+                        da análise desligado em A3.
+                      </small>
+                    </section>
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        className="button red compact"
+                        onClick={() => {
+                          setD2CaseMode("normal");
+                          setD2ActionMsg("Análise iniciada (recebida → em_analise).");
+                        }}
+                      >
+                        Iniciar análise
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => setModal("redistribuirDen")}
+                      >
+                        Redistribuir a outra Comissão
+                      </button>
                     </div>
                   </div>
                 )}
-                {d2Tab !== "a" && (
-                  <p>
-                    Conteúdo da aba selecionada com cadeia de custódia SHA-256 e sigilo restrito à
-                    Comissão de Ética.
-                  </p>
+
+                {d2CaseMode === "critico" && !d2CustodyApproved && (
+                  <section
+                    className="int-card"
+                    style={{
+                      textAlign: "center",
+                      padding: "32px 24px",
+                      border: "2px dashed #e8bcc4",
+                      background: "#fdf2f4",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "12px",
+                    }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: "38px", color: "var(--red)" }}>
+                      lock
+                    </span>
+                    <h2 style={{ margin: 0, color: "var(--red)" }}>
+                      Conteúdo fechado (Dupla custódia · RN-35)
+                    </h2>
+                    <p style={{ maxWidth: "560px", margin: 0, fontSize: "14px" }}>
+                      Este caso envolve nível <b>Diretoria</b>. Para abrir relato, evidências e
+                      notas, solicite acesso com justificativa; outro membro da Comissão sem
+                      conflito aprova e o acesso vale pelo tempo configurado na A5 (padrão 8 horas).
+                    </p>
+                    <button
+                      type="button"
+                      className="button red compact"
+                      onClick={() => setModal("duplaCustodia")}
+                    >
+                      Pedir acesso
+                    </button>
+                    <span className="field-hint">
+                      Último acesso: Otávio Brandão, 28/10/2026, 4 horas, aprovado por Helena Costa
+                    </span>
+                  </section>
                 )}
-              </section>
-            </div>
-          )}
+
+                {(d2CaseMode === "normal" || (d2CaseMode === "critico" && d2CustodyApproved)) && (
+                  <div className="d2-workspace-grid">
+                    {/* Coluna principal: barra de subvisão + relato imutável + chat sigiloso */}
+                    <div className="d2-workspace-main">
+                      <div className="d2-event-divider">
+                        <span>
+                          <span className="material-symbols-outlined" style={{ fontSize: "14px" }}>
+                            schedule
+                          </span>
+                          03/11 10:41 · Análise iniciada (recebida → em_analise)
+                        </span>
+                        <div className="d2-subview-pills">
+                          {[
+                            ["c", "Comunicação"],
+                            ["n", `Notas investigativas (${d2Notes.length})`],
+                            ["h", "Histórico"],
+                          ].map(([k, l]) => (
+                            <button
+                              key={k}
+                              type="button"
+                              className={d2Tab === k ? "active" : ""}
+                              onClick={() => setD2Tab(k as "c" | "n" | "h")}
+                            >
+                              {l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <section className="d2-immutable-banner">
+                        <strong>Relato original · não pode ser editado (RN-08)</strong>
+                        <p>
+                          Desde agosto, as cotações para eventos da Empresa 1/BA chegam sempre com
+                          as mesmas três empresas e a Alfa Eventos vence todas. Vi mensagens em que
+                          o coordenador pede à Alfa para mandar as outras duas propostas com valores
+                          maiores.
+                        </p>
+                        <small>Recebido em 03/11/2026 às 10:41</small>
+                      </section>
+
+                      {d2Tab === "c" && (
+                        <>
+                          <div className="d2-chat-stream">
+                            {d2Chat.map((m, idx) => (
+                              <div key={idx} className={`d2-chat-bubble ${m.me ? "me" : "them"}`}>
+                                <div className="d2-chat-meta">
+                                  <b>{m.me ? "Comissão de Ética" : "Denunciante anônimo"}</b>
+                                  {m.me && <span className="d2-avatar-mini">CE</span>}
+                                </div>
+                                <p>{m.text}</p>
+                                <span className="d2-chat-time">
+                                  {m.from.split("·")[1]?.trim() || "agora"}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="d2-p5-hint">
+                              <span className="material-symbols-outlined" style={{ fontSize: "15px" }}>
+                                visibility
+                              </span>
+                              O denunciante poderá ler via protocolo P5
+                            </div>
+                          </div>
+
+                          <div className="d2-chat-composer">
+                            <div className="d2-chat-composer-box">
+                              <textarea
+                                rows={2}
+                                value={d2NewMsg}
+                                onChange={(e) => setD2NewMsg(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && !e.shiftKey) {
+                                    e.preventDefault();
+                                    sendD2Message();
+                                  }
+                                }}
+                                placeholder="Escreva uma mensagem sigilosa ao denunciante (lida pelo protocolo em P5)..."
+                              />
+                              <div className="d2-chat-composer-foot">
+                                <span className="field-hint">
+                                  Pressione Enter para enviar ou Shift + Enter para quebrar linha
+                                </span>
+                                <button
+                                  type="button"
+                                  className="button primary compact"
+                                  onClick={sendD2Message}
+                                >
+                                  <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
+                                    send
+                                  </span>
+                                  Enviar mensagem
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {d2Tab === "n" && (
+                        <>
+                          <div className="d2-chat-stream">
+                            <div className="d2-notes-lock-banner">
+                              <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
+                                lock
+                              </span>
+                              <span>
+                                Visível só à Comissão de Ética e investigadores designados. Fora do
+                                fluxo geral (RN-27).
+                              </span>
+                            </div>
+
+                            <div className="d2-notes-list">
+                              {d2Notes.map((note, idx) => (
+                                <div key={idx} className="d2-note-entry">
+                                  <div className="d2-note-bubble">
+                                    <strong>{note.author}</strong>
+                                    <p>{note.text}</p>
+                                  </div>
+                                  <div className="d2-note-meta">
+                                    <span>{note.time}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="d2-notes-composer-wrap">
+                            <strong className="d2-notes-composer-title">
+                              Nova nota investigativa
+                            </strong>
+                            <div className="d2-notes-composer-box">
+                              <textarea
+                                rows={2}
+                                value={d2NewNote}
+                                onChange={(e) => setD2NewNote(e.target.value)}
+                                placeholder="Escreva uma nota investigativa..."
+                              />
+                              <div className="d2-notes-composer-foot">
+                                <span>Registro interno auditável</span>
+                                <button
+                                  type="button"
+                                  className="button red compact"
+                                  onClick={() => {
+                                    if (!d2NewNote.trim()) return;
+                                    setD2Notes((prev) => [
+                                      ...prev,
+                                      {
+                                        author: "Helena Costa",
+                                        time: "agora",
+                                        text: d2NewNote.trim(),
+                                      },
+                                    ]);
+                                    setD2NewNote("");
+                                  }}
+                                >
+                                  Salvar nota
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {d2Tab === "h" && (
+                        <div className="d2-chat-stream">
+                          <ul className="int-events-list">
+                            <li>
+                              <span className="when">03/11 16:52</span>
+                              <div>
+                                <b>Mensagem do denunciante</b>
+                              </div>
+                            </li>
+                            <li>
+                              <span className="when">03/11 14:10</span>
+                              <div>
+                                <b>Mensagem enviada ao denunciante</b> · Helena Costa
+                              </div>
+                            </li>
+                            <li>
+                              <span className="when">03/11 11:30</span>
+                              <div>
+                                <b>Nota investigativa incluída</b> · Helena Costa
+                              </div>
+                            </li>
+                            <li>
+                              <span className="when">03/11 11:02</span>
+                              <div>
+                                <b>Análise iniciada na primeira abertura</b> · Helena Costa · MFA
+                                confirmado (<code>recebida → em_analise</code>)
+                              </div>
+                            </li>
+                            <li>
+                              <span className="when">03/11 10:45</span>
+                              <div>
+                                <b>Distribuída</b> · Comissão de Ética Nacional, pelo fluxograma
+                              </div>
+                            </li>
+                            <li>
+                              <span className="when">03/11 10:41</span>
+                              <div>
+                                <b>Recebida pelo portal</b> · Anônima · sem IP nem metadados
+                              </div>
+                            </li>
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Painel lateral direito: classificação, nota de risco, decisão, envolvidos, ações e evidências */}
+                    <aside className="d2-workspace-aside">
+                      {(() => {
+                        const riskMatrix: Record<string, Record<string, number>> = {
+                          Baixa: { Leve: 18, Moderado: 32, Grave: 48, Crítico: 62 },
+                          Média: { Leve: 30, Moderado: 46, Grave: 64, Crítico: 82 },
+                          Alta: { Leve: 44, Moderado: 62, Grave: 78, Crítico: 94 },
+                        };
+                        const riskScore = riskMatrix[d2RiskProb]?.[d2RiskImpact] ?? 78;
+                        const riskInfo =
+                          riskScore >= 85
+                            ? { label: "Risco crítico", priority: "Crítica", color: "#8a1f2b" }
+                            : riskScore >= 65
+                              ? { label: "Risco alto", priority: "Alta", color: "#dc4c46" }
+                              : riskScore >= 40
+                                ? { label: "Risco moderado", priority: "Média", color: "#d97706" }
+                                : { label: "Risco baixo", priority: "Baixa", color: "#15803d" };
+                        const radius = 24;
+                        const circumference = 2 * Math.PI * radius;
+                        const dashOffset = circumference * (1 - riskScore / 100);
+
+                        return (
+                          <>
+                            <section className="d2-aside-section">
+                              <span className="d2-aside-label">CLASSIFICAÇÃO E PRIORIDADE</span>
+                              <dl className="d2-class-dl">
+                                <div>
+                                  <dt>Tema</dt>
+                                  <dd>Licitações, contratos e parcerias</dd>
+                                </div>
+                                <div>
+                                  <dt>Matriz da Empresa 1</dt>
+                                  <dd>Grave · Lei 12.846/2013</dd>
+                                </div>
+                                <div>
+                                  <dt>Prioridade</dt>
+                                  <dd style={{ color: riskInfo.color }}>{riskInfo.priority}</dd>
+                                </div>
+                                <div>
+                                  <dt>Distribuição</dt>
+                                  <dd>Comissão de Ética Nacional · denunciado nível coordenação</dd>
+                                </div>
+                              </dl>
+                            </section>
+
+                            <section className="d2-aside-section">
+                              <span className="d2-aside-label">
+                                NOTA DE RISCO (MATRIZ DA EMPRESA 1)
+                              </span>
+                              <div className="d2-risk-selects">
+                                <label>
+                                  Probabilidade
+                                  <select
+                                    value={d2RiskProb}
+                                    onChange={(e) =>
+                                      setD2RiskProb(e.target.value as "Baixa" | "Média" | "Alta")
+                                    }
+                                  >
+                                    <option value="Baixa">Baixa</option>
+                                    <option value="Média">Média</option>
+                                    <option value="Alta">Alta</option>
+                                  </select>
+                                </label>
+                                <label>
+                                  Impacto
+                                  <select
+                                    value={d2RiskImpact}
+                                    onChange={(e) =>
+                                      setD2RiskImpact(
+                                        e.target.value as
+                                          | "Leve"
+                                          | "Moderado"
+                                          | "Grave"
+                                          | "Crítico",
+                                      )
+                                    }
+                                  >
+                                    <option value="Leve">Leve</option>
+                                    <option value="Moderado">Moderado</option>
+                                    <option value="Grave">Grave</option>
+                                    <option value="Crítico">Crítico</option>
+                                  </select>
+                                </label>
+                              </div>
+
+                              <div className="d2-risk-summary">
+                                <div
+                                  className="d2-risk-ring"
+                                  aria-label={`Nota de risco ${riskScore} de 100`}
+                                >
+                                  <svg width="60" height="60" viewBox="0 0 60 60">
+                                    <circle
+                                      cx="30"
+                                      cy="30"
+                                      r={radius}
+                                      fill="none"
+                                      stroke="#e2e8f0"
+                                      strokeWidth="5"
+                                    />
+                                    <circle
+                                      cx="30"
+                                      cy="30"
+                                      r={radius}
+                                      fill="none"
+                                      stroke={riskInfo.color}
+                                      strokeWidth="5"
+                                      strokeLinecap="round"
+                                      strokeDasharray={circumference}
+                                      strokeDashoffset={dashOffset}
+                                      transform="rotate(-90 30 30)"
+                                    />
+                                  </svg>
+                                  <strong>{riskScore}</strong>
+                                </div>
+                                <div className="d2-risk-info">
+                                  <strong style={{ color: riskInfo.color }}>{riskInfo.label}</strong>
+                                  <p>
+                                    Indícios de direcionamento em 4 cotações, com documento e valor
+                                    citados.
+                                  </p>
+                                  <small>Preenchida por Helena Costa em 03/11/2026 11:40</small>
+                                </div>
+                              </div>
+                            </section>
+
+                            <section className="d2-aside-section">
+                              <span className="d2-aside-label">DECISÃO DA ANÁLISE</span>
+                              <div className="d2-action-stack">
+                                <button
+                                  type="button"
+                                  className="button red full compact d2-gov-btn"
+                                  onClick={() => {
+                                    setD2ActionMsg("Apuração confirmada (em_apuracao).");
+                                    setD2DecisionNote(
+                                      "Decidido em 03/11/2026 por Helena Costa: apuração aberta.",
+                                    );
+                                  }}
+                                >
+                                  <span className="material-symbols-outlined">play_circle</span>
+                                  Abrir apuração
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary full compact d2-gov-btn"
+                                  onClick={() => setModal("arquivarDen")}
+                                >
+                                  <span className="material-symbols-outlined">archive</span>
+                                  Arquivar por falta de elementos
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary full compact d2-gov-btn"
+                                  title="Reclassificar para o fluxo da Ouvidoria (RN-07)"
+                                  onClick={() => {
+                                    setRole("operador");
+                                    setScreen("O1");
+                                  }}
+                                >
+                                  <span className="material-symbols-outlined">alt_route</span>
+                                  Reclassificar como Ouvidoria
+                                </button>
+                              </div>
+                              <p className="d2-decision-note">{d2DecisionNote}</p>
+                            </section>
+
+                            <section className="d2-aside-section">
+                              <span className="d2-aside-label">
+                                <span
+                                  className="material-symbols-outlined"
+                                  style={{ fontSize: "15px" }}
+                                >
+                                  group
+                                </span>
+                                PESSOAS ENVOLVIDAS
+                                <span className="int-badge">2</span>
+                              </span>
+                              <div className="d2-people-list">
+                                <div className="d2-person-item">
+                                  <div>
+                                    <b>Marcos A. Ferreira</b>
+                                    <span>Gerência · Empresa 1/BA</span>
+                                  </div>
+                                  <span className="int-badge red">Vinculado · bloqueado</span>
+                                </div>
+                                <div className="d2-person-item">
+                                  <div>
+                                    <b>Alfa Eventos Ltda.</b>
+                                    <span>Terceiro · Fornecedor</span>
+                                  </div>
+                                  {d2LinkedThirdParty ? (
+                                    <span className="int-badge red">Vinculado (RN-33)</span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="button secondary compact"
+                                      onClick={() => setD2LinkedThirdParty(true)}
+                                    >
+                                      Vincular a usuário
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </section>
+                          </>
+                        );
+                      })()}
+
+                      <section className="d2-aside-section">
+                        <span className="d2-aside-label">AÇÕES DE GOVERNANÇA</span>
+                        <div className="d2-action-stack">
+                          <button
+                            type="button"
+                            className="button secondary full compact d2-gov-btn"
+                            onClick={() => setModal("designarInv")}
+                          >
+                            <span className="material-symbols-outlined">person_add</span>
+                            Designar investigador (RN-54)
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary full compact d2-gov-btn"
+                            onClick={() => setModal("redistribuirDen")}
+                          >
+                            <span className="material-symbols-outlined">swap_horiz</span>
+                            Redistribuir (RN-52)
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary full compact d2-gov-btn"
+                            disabled
+                            title="Disponível apenas em denúncia identificada (RN-37)"
+                          >
+                            <span className="material-symbols-outlined" style={{ color: "#d97706" }}>
+                              key
+                            </span>
+                            Pedir revelação de identidade
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary full compact d2-gov-btn d2-gov-btn-split"
+                            onClick={() => setScreen("D4")}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                              <span className="material-symbols-outlined">article</span>
+                              Exemplo identificada (D4)
+                            </span>
+                            <span className="material-symbols-outlined" style={{ fontSize: "16px", color: "#94a3b8" }}>
+                              open_in_new
+                            </span>
+                          </button>
+                        </div>
+                      </section>
+
+                      <section className="d2-aside-section">
+                        <button
+                          type="button"
+                          className="d2-custody-toggle"
+                          onClick={() => setD2CustodyOpen((prev) => !prev)}
+                        >
+                          <span className="d2-aside-label" style={{ margin: 0 }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: "15px" }}>
+                              history_edu
+                            </span>
+                            EVIDÊNCIAS E CUSTÓDIA
+                            <span className="int-badge">{evidences.length}</span>
+                          </span>
+                          <span className="material-symbols-outlined" style={{ fontSize: "18px" }}>
+                            {d2CustodyOpen ? "expand_less" : "expand_more"}
+                          </span>
+                        </button>
+                        {d2CustodyOpen && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
+                            <span className="field-hint">
+                              Clique em um arquivo para auditar a cadeia de custódia (RN-36):
+                            </span>
+                            {evidences.map((ev) => {
+                              const isOpen = d2SelectedEvidence === ev.name;
+                              return (
+                                <div
+                                  key={ev.name}
+                                  className={`d2-evidence-card ${isOpen ? "open" : ""}`}
+                                >
+                                  <button
+                                    type="button"
+                                    className="d2-evidence-head"
+                                    onClick={() =>
+                                      setD2SelectedEvidence(isOpen ? "" : ev.name)
+                                    }
+                                  >
+                                    <span className="d2-evidence-icon">
+                                      <span className="material-symbols-outlined">description</span>
+                                    </span>
+                                    <span className="d2-evidence-meta">
+                                      <b>{ev.name}</b>
+                                      <small>{ev.meta}</small>
+                                      <code>{ev.hash}</code>
+                                    </span>
+                                    <span className="material-symbols-outlined" style={{ fontSize: "18px", color: "#64748b" }}>
+                                      {isOpen ? "expand_less" : "expand_more"}
+                                    </span>
+                                  </button>
+                                  {isOpen && (
+                                    <div className="d2-custody-body">
+                                      <strong>Cadeia de Custódia · {ev.name} (RN-36)</strong>
+                                      <ul>
+                                        {ev.custody.map(([when, action, who], idx) => (
+                                          <li key={idx}>
+                                            <small>{when}</small>
+                                            <span>
+                                              <b>{action}</b> · {who}
+                                            </span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    </aside>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {screen === "D3" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div className="o4-header-left">
-                  <button
-                    type="button"
-                    className="o4-back-btn"
-                    title="Voltar ao caso"
-                    aria-label="Voltar ao caso"
-                    onClick={() => setScreen("D2")}
-                  >
-                    <span className="material-symbols-outlined">arrow_back</span>
-                  </button>
-                  <h1 style={{ color: "var(--red)" }}>Resultado da apuração · 2026-000140</h1>
-                </div>
-              </div>
-              <div className="two-cols">
-                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <h3>Conclusão</h3>
-                  <div className="privacy-type-grid">
+            <div className="int-page d3-page">
+              <div className="d3-gform-wrap">
+                <section className="int-card d3-gform-header-card">
+                  <div className="d3-gform-header-top">
+                    <button
+                      type="button"
+                      className="o4-back-btn"
+                      title="Voltar ao caso"
+                      aria-label="Voltar ao caso"
+                      onClick={() => setScreen("D2")}
+                    >
+                      <span className="material-symbols-outlined">arrow_back</span>
+                    </button>
+                    <div>
+                      <h1 style={{ color: "var(--red)" }}>Resultado da apuração · 2026-000140</h1>
+                      <p className="d3-gform-subtitle">
+                        Registre a conclusão, as providências adotadas, eventuais penalidades e os textos de encerramento.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="d3-gform-required-note">* Indica pergunta obrigatória</div>
+                </section>
+
+                <div className="d3-stack">
+                <section className="int-card d3-section-card">
+                  <div className="d3-card-head">
+                    <h3>Conclusão e providências <span className="d3-required-star">*</span></h3>
+                  </div>
+                  <div className="d3-conclusion-pills" role="radiogroup" aria-label="Conclusão">
                     {["Procedente", "Parcialmente procedente", "Improcedente"].map((opt) => (
                       <button
                         key={opt}
                         type="button"
+                        role="radio"
+                        aria-checked={d3Conclusion === opt}
                         className={d3Conclusion === opt ? "selected" : ""}
                         onClick={() => setD3Conclusion(opt)}
                       >
-                        <strong>{opt}</strong>
+                        {opt}
                       </button>
                     ))}
                   </div>
-                  <label>
+                  <label className="d3-field-label">
                     Providências
                     <textarea
-                      rows={4}
+                      rows={2}
                       defaultValue="Anulação da cotação de setembro e nova contratação por pregão. Revisão do processo de cotação de eventos na Empresa 1/BA."
                     />
                   </label>
                 </section>
-                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <h3>Feedback ao denunciante</h3>
-                  <label>
-                    Texto público (lido pelo protocolo)
-                    <textarea
-                      rows={4}
-                      defaultValue="Sua denúncia foi apurada e considerada parcialmente procedente. Foram adotadas medidas administrativas e o processo de contratação foi revisto."
-                    />
-                  </label>
-                  <button className="button red" onClick={() => setScreen("D1")}>
+
+                <section className="int-card d3-section-card">
+                  <div className="d3-card-head">
+                    <div className="d3-card-head-left">
+                      <h3>Penalidades aplicadas (RN-39)</h3>
+                      <span className="int-badge">{d3Penalties.length} registradas</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      disabled={d3AddingPenalty}
+                      onClick={() => setD3AddingPenalty(true)}
+                    >
+                      + Penalidade
+                    </button>
+                  </div>
+                  <div className="int-table-wrap d3-table-wrap">
+                    <table className="int-table d3-table">
+                      <thead>
+                        <tr>
+                          <th>AUTOR DO FATO</th>
+                          <th>TIPO</th>
+                          <th>DATA</th>
+                          <th>DOCUMENTO</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d3Penalties.map((p, i) => (
+                          <tr key={i}>
+                            <td>{p.author}</td>
+                            <td>{p.type}</td>
+                            <td>{p.date}</td>
+                            <td style={{ fontFamily: "monospace", fontSize: "12px" }}>{p.doc}</td>
+                          </tr>
+                        ))}
+                        {d3AddingPenalty && (
+                          <tr
+                            className="d3-inline-add-row"
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setD3AddingPenalty(false);
+                                setD3NewAuthor("");
+                                setD3NewType("");
+                                setD3NewDoc("");
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                if (!d3NewAuthor.trim() || !d3NewType.trim()) return;
+                                setD3Penalties((prev) => [
+                                  ...prev,
+                                  {
+                                    author: d3NewAuthor.trim(),
+                                    type: d3NewType.trim(),
+                                    date: "24/11/2026",
+                                    doc: d3NewDoc.trim() || "Registro CEN",
+                                  },
+                                ]);
+                                setD3NewAuthor("");
+                                setD3NewType("");
+                                setD3NewDoc("");
+                                setD3AddingPenalty(false);
+                              }
+                            }}
+                          >
+                            <td>
+                              <input
+                                autoFocus
+                                placeholder="Autor do fato"
+                                value={d3NewAuthor}
+                                onChange={(e) => setD3NewAuthor(e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                placeholder="Penalidade"
+                                value={d3NewType}
+                                onChange={(e) => setD3NewType(e.target.value)}
+                              />
+                            </td>
+                            <td className="d3-inline-date">24/11/2026</td>
+                            <td>
+                              <div className="d3-inline-doc-cell">
+                                <input
+                                  placeholder="Documento"
+                                  value={d3NewDoc}
+                                  onChange={(e) => setD3NewDoc(e.target.value)}
+                                />
+                                <button
+                                  type="button"
+                                  className="button primary compact"
+                                  disabled={!d3NewAuthor.trim() || !d3NewType.trim()}
+                                  onClick={() => {
+                                    if (!d3NewAuthor.trim() || !d3NewType.trim()) return;
+                                    setD3Penalties((prev) => [
+                                      ...prev,
+                                      {
+                                        author: d3NewAuthor.trim(),
+                                        type: d3NewType.trim(),
+                                        date: "24/11/2026",
+                                        doc: d3NewDoc.trim() || "Registro CEN",
+                                      },
+                                    ]);
+                                    setD3NewAuthor("");
+                                    setD3NewType("");
+                                    setD3NewDoc("");
+                                    setD3AddingPenalty(false);
+                                  }}
+                                >
+                                  Salvar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary compact"
+                                  onClick={() => {
+                                    setD3AddingPenalty(false);
+                                    setD3NewAuthor("");
+                                    setD3NewType("");
+                                    setD3NewDoc("");
+                                  }}
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="int-card d3-section-card">
+                  <h3>Textos de encerramento (RN-39)</h3>
+                  <div className="d3-texts-grid">
+                    <label className="d3-text-panel">
+                      <span className="d3-text-panel-head">
+                        <strong>Feedback ao denunciante</strong>
+                        <small>Texto público · lido pelo protocolo em P5</small>
+                      </span>
+                      <textarea
+                        rows={3}
+                        defaultValue="Sua denúncia foi apurada e considerada parcialmente procedente. Foram adotadas medidas administrativas e o processo de contratação foi revisto."
+                      />
+                    </label>
+                    <label className="d3-text-panel d3-text-panel-internal">
+                      <span className="d3-text-panel-head">
+                        <strong>Texto interno</strong>
+                        <small>Visível só para a Comissão</small>
+                      </span>
+                      <textarea
+                        rows={3}
+                        defaultValue="Ficou comprovado o direcionamento nas cotações de agosto e setembro. Não houve prova de vantagem financeira pessoal, o que levou à conclusão parcial."
+                      />
+                    </label>
+                  </div>
+                </section>
+              </div>
+              </div>
+
+              <div className="d3-footer-bar">
+                <div className="d3-footer-status">
+                  {d3DraftMsg ? (
+                    <span className="int-badge green" role="status">
+                      {d3DraftMsg}
+                    </span>
+                  ) : (
+                    <span className="field-hint">
+                      Alterações pendentes de encerramento · protocolo 2026-000140
+                    </span>
+                  )}
+                </div>
+                <div className="d3-footer-buttons">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() =>
+                      setD3DraftMsg("Rascunho salvo com sucesso · protocolo 2026-000140.")
+                    }
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: "17px" }}>
+                      save
+                    </span>
+                    Salvar rascunho
+                  </button>
+                  <button
+                    type="button"
+                    className="button red"
+                    onClick={() => {
+                      setD3DraftMsg(null);
+                      setScreen("D1");
+                    }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: "17px" }}>
+                      check_circle
+                    </span>
                     Registrar resultado e encerrar
                   </button>
-                </section>
+                </div>
               </div>
             </div>
           )}
 
-          {screen === "D4" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1 style={{ color: "var(--red)" }}>Revelação de identidade · 2026-000091</h1>
+          {screen === "D4" &&
+            (() => {
+              const pendingReq = d4Requests.find((r) => r.status === "Aguardando resposta");
+              const isFormLocked = Boolean(pendingReq) && !d4Unlocked;
+              const deadlineMap: Record<string, string> = {
+                "5 dias": "02/12/2026",
+                "7 dias": "04/12/2026",
+                "15 dias": "12/12/2026",
+              };
+              const computedDeadlineDate = deadlineMap[d4Deadline] ?? "04/12/2026";
+              const canSubmit = !isFormLocked && d4Justification.trim().length > 0;
+
+              return (
+                <div className="int-page d4-page">
+                  <div className="int-page-head d4-page-head">
+                    <div className="o4-header-left">
+                      <button
+                        type="button"
+                        className="o4-back-btn"
+                        title="Voltar ao caso"
+                        aria-label="Voltar ao caso"
+                        onClick={() => setScreen("D2")}
+                      >
+                        <span className="material-symbols-outlined">arrow_back</span>
+                      </button>
+                      <h1 style={{ color: "var(--red)" }}>
+                        Revelação de identidade · 2026-000091
+                      </h1>
+                    </div>
+                    <span className="d4-protected-pill">
+                      <span className="material-symbols-outlined">lock</span>
+                      Identidade protegida · RN-37
+                    </span>
+                  </div>
+
+                  <div className="d4-layout">
+                    <div className="d4-main-col">
+                      {/* Card 1: Identificação do denunciante */}
+                      <section className="int-card d4-identity-card">
+                        <div className="d4-identity-body">
+                          <div className="d4-card-title-row">
+                            <h3 className="d4-card-title-icon">
+                              <span className="material-symbols-outlined">person</span>
+                              Identificação do denunciante
+                            </h3>
+                            <span className="d4-secrecy-tag">SIGILO ATIVO</span>
+                          </div>
+                          <div className="d4-masked-grid">
+                            <div className="d4-masked-box">
+                              <span>NOME</span>
+                              <strong>••••••••• ••••••</strong>
+                            </div>
+                            <div className="d4-masked-box">
+                              <span>CPF</span>
+                              <strong>•••.•••.•••-••</strong>
+                            </div>
+                            <div className="d4-masked-box">
+                              <span>E-MAIL</span>
+                              <strong>•••••@•••••</strong>
+                            </div>
+                            <div className="d4-masked-box">
+                              <span>TELEFONE</span>
+                              <strong>(••) •••••-••••</strong>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="d4-identity-foot">
+                          <span className="material-symbols-outlined">info</span>
+                          <span>
+                            Os dados continuam mascarados até o denunciante concordar na P5 (RN-37).
+                          </span>
+                        </div>
+                      </section>
+
+                      {/* Card 2: Novo pedido de revelação (RN-37) */}
+                      <section className="int-card d4-form-card">
+                        <h3>Novo pedido de revelação (RN-37)</h3>
+
+                        {isFormLocked && pendingReq && (
+                          <div className="d4-duplicate-alert" role="alert">
+                            <span className="material-symbols-outlined d4-alert-icon">warning</span>
+                            <div className="d4-alert-text">
+                              <strong>
+                                Já existe um pedido aguardando resposta (enviado em {pendingReq.date}
+                                {pendingReq.author ? ` por ${pendingReq.author}` : ""}
+                                {pendingReq.deadlineDate
+                                  ? `, prazo até ${pendingReq.deadlineDate}`
+                                  : ""}
+                                ).
+                              </strong>
+                              <span>
+                                O formulário está bloqueado para evitar solicitações duplicadas.
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="d4-unlock-btn"
+                              onClick={() => setD4Unlocked(true)}
+                            >
+                              Enviar novo pedido mesmo assim
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={`d4-field-group${isFormLocked ? " is-locked" : ""}`}>
+                          <div className="d4-label-row">
+                            <label htmlFor="d4-justification">
+                              Justificativa <span className="req-star">*</span>
+                            </label>
+                            <span className="d4-char-count">
+                              {d4Justification.length} / 1000
+                            </span>
+                          </div>
+                          <textarea
+                            id="d4-justification"
+                            rows={4}
+                            maxLength={1000}
+                            disabled={isFormLocked}
+                            value={d4Justification}
+                            onChange={(e) => setD4Justification(e.target.value)}
+                            placeholder="Por que a apuração precisa conhecer a identidade do denunciante"
+                          />
+                        </div>
+
+                        <div className={`d4-field-group${isFormLocked ? " is-locked" : ""}`}>
+                          <label htmlFor="d4-deadline">Prazo para resposta</label>
+                          <div className="d4-deadline-row">
+                            <select
+                              id="d4-deadline"
+                              disabled={isFormLocked}
+                              value={d4Deadline}
+                              onChange={(e) => setD4Deadline(e.target.value)}
+                            >
+                              <option value="5 dias">5 dias</option>
+                              <option value="7 dias">7 dias</option>
+                              <option value="15 dias">15 dias</option>
+                            </select>
+                            <div className="d4-deadline-pill">
+                              <span className="material-symbols-outlined">calendar_today</span>
+                              <span>
+                                Prazo limite: <strong>{computedDeadlineDate}</strong>
+                              </span>
+                            </div>
+                          </div>
+                          <p className="d4-deadline-hint">
+                            Só em denúncia identificada durante a apuração. Sem resposta no prazo,
+                            conta como recusa.
+                          </p>
+                        </div>
+
+                        <div className="d4-form-foot">
+                          <span className="d4-form-foot-hint">
+                            {isFormLocked
+                              ? "Desbloqueie o aviso acima para habilitar o envio."
+                              : d4Justification.trim()
+                                ? "Pronto para enviar a solicitação ao denunciante via protocolo P5."
+                                : "Preencha a justificativa obrigatória para habilitar o envio."}
+                          </span>
+                          <button
+                            type="button"
+                            className={`button d4-send-btn ${canSubmit ? "red" : "d4-send-disabled"}`}
+                            disabled={!canSubmit}
+                            onClick={() => {
+                              if (!canSubmit) return;
+                              setD4Requests((prev) => [
+                                {
+                                  status: "Aguardando resposta",
+                                  date: "27/11/2026",
+                                  author: userName,
+                                  deadlineDate: computedDeadlineDate,
+                                  note: d4Justification.trim(),
+                                },
+                                ...prev,
+                              ]);
+                              setD4Justification("");
+                              setD4Unlocked(false);
+                            }}
+                          >
+                            <span className="material-symbols-outlined">send</span>
+                            Enviar pedido ao denunciante
+                          </button>
+                        </div>
+                      </section>
+                    </div>
+
+                    {/* Lateral direita: Histórico de pedidos */}
+                    <aside className="int-card d4-history-card">
+                      <div className="d4-card-title-row">
+                        <h3>Histórico de pedidos</h3>
+                        <span className="d4-history-count">
+                          {d4Requests.length}{" "}
+                          {d4Requests.length === 1 ? "registro" : "registros"}
+                        </span>
+                      </div>
+                      <ul className="d4-timeline">
+                        {d4Requests.map((req, idx) => {
+                          const isWaiting = req.status === "Aguardando resposta";
+                          return (
+                            <li key={idx} className="d4-timeline-item">
+                              <span
+                                className={`d4-timeline-dot ${isWaiting ? "waiting" : "refused"}`}
+                                aria-hidden="true"
+                              />
+                              <div className="d4-timeline-content">
+                                <div className="d4-timeline-top">
+                                  <span
+                                    className={`d4-status-pill ${isWaiting ? "waiting" : "refused"}`}
+                                  >
+                                    <span className="d4-status-mini-dot" aria-hidden="true" />
+                                    {req.status}
+                                  </span>
+                                  <time className="d4-timeline-date">{req.date}</time>
+                                </div>
+                                <p className="d4-timeline-desc">
+                                  {req.author ? (
+                                    <>
+                                      Pedido de <strong>{req.author}</strong>
+                                      {req.deadlineDate && (
+                                        <>
+                                          {" "}
+                                          · prazo <strong>{req.deadlineDate}</strong>
+                                        </>
+                                      )}
+                                    </>
+                                  ) : (
+                                    req.note
+                                  )}
+                                </p>
+                                {req.author && req.note && (
+                                  <p className="d4-timeline-note">{req.note}</p>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </aside>
+                  </div>
                 </div>
-              </div>
-              <div className="two-cols">
-                <section className="int-card">
-                  <h3>Identificação do denunciante</h3>
-                  <dl className="privacy-dl" style={{ gridTemplateColumns: "120px 1fr", marginTop: "12px" }}>
-                    <dt>Nome</dt>
-                    <dd>••••••••• ••••••</dd>
-                    <dt>CPF</dt>
-                    <dd>•••.•••.•••-••</dd>
-                    <dt>E-mail</dt>
-                    <dd>•••••@•••••</dd>
-                  </dl>
-                </section>
-                <section className="int-card">
-                  <h3>Pedido em aberto</h3>
-                  <p style={{ marginTop: "8px" }}>
-                    Pedido enviado em 05/11/2026 por Helena Costa. Prazo para resposta do
-                    denunciante: 12/11/2026.
-                  </p>
-                </section>
-              </div>
-            </div>
-          )}
+              );
+            })()}
 
           {/* ================= F1: DASHBOARDS ================= */}
           {screen === "F1" && (
@@ -2684,6 +3992,37 @@ export function InternalSystem({
                   </div>
                 </section>
               </div>
+
+              {role === "etica" && (
+                <section className="int-card" style={{ borderColor: "#e8bcc4" }}>
+                  <div className="int-toolbar">
+                    <h3 style={{ color: "var(--red)", margin: 0 }}>
+                      Painel de denúncias (Comissão de Ética)
+                    </h3>
+                    <button type="button" className="button red compact" onClick={() => setScreen("D1")}>
+                      Ir para caixa de denúncias
+                    </button>
+                  </div>
+                  <div className="int-kpi-grid" style={{ marginTop: "12px" }}>
+                    <div className="int-card int-kpi">
+                      <span>Recebidas</span>
+                      <b>14</b>
+                    </div>
+                    <div className="int-card int-kpi">
+                      <span>Em apuração</span>
+                      <b>9</b>
+                    </div>
+                    <div className="int-card int-kpi">
+                      <span>Prazo vencendo</span>
+                      <b style={{ color: "#d97706" }}>2</b>
+                    </div>
+                    <div className="int-card int-kpi">
+                      <span>Críticas / Retaliação</span>
+                      <b style={{ color: "var(--red)" }}>3</b>
+                    </div>
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -2704,61 +4043,202 @@ export function InternalSystem({
                   <h1>Relatórios</h1>
                 </div>
                 <div className="button-row">
+                  {role === "gestor" && (
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => setScreen("C1")}
+                    >
+                      Campanhas de e-mail
+                    </button>
+                  )}
                   <button className="button primary compact" onClick={() => setScreen("F3")}>
                     Exportar este relatório
                   </button>
                 </div>
               </div>
-              <section className="int-card">
-                <h3>Relatório de NPS</h3>
-                <div className="int-table-wrap" style={{ marginTop: "14px" }}>
-                  <table className="int-table">
-                    <thead>
-                      <tr>
-                        <th>MÊS</th>
-                        <th>RESPOSTAS</th>
-                        <th>PROMOTORES</th>
-                        <th>DETRATORES</th>
-                        <th>NPS</th>
-                        <th>RESOLVIDA</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Agosto</td>
-                        <td>1.712</td>
-                        <td>66%</td>
-                        <td>12%</td>
-                        <td>
-                          <b>54</b>
-                        </td>
-                        <td>76%</td>
-                      </tr>
-                      <tr>
-                        <td>Setembro</td>
-                        <td>1.835</td>
-                        <td>69%</td>
-                        <td>10%</td>
-                        <td>
-                          <b>59</b>
-                        </td>
-                        <td>79%</td>
-                      </tr>
-                      <tr>
-                        <td>Outubro</td>
-                        <td>1.904</td>
-                        <td>71%</td>
-                        <td>9%</td>
-                        <td>
-                          <b>62</b>
-                        </td>
-                        <td>81%</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <TablePagination />
-                </div>
-              </section>
+
+              <div className="adm-underline-tabs">
+                <button
+                  type="button"
+                  className={f2ReportType === "nps" ? "active" : ""}
+                  onClick={() => setF2ReportType("nps")}
+                >
+                  Relatório de NPS
+                </button>
+                <button
+                  type="button"
+                  className={f2ReportType === "comunicacao" ? "active" : ""}
+                  onClick={() => setF2ReportType("comunicacao")}
+                >
+                  Relatório de Comunicação
+                </button>
+                <button
+                  type="button"
+                  className={f2ReportType === "melhorias" ? "active" : ""}
+                  onClick={() => setF2ReportType("melhorias")}
+                >
+                  Relatório de Melhorias
+                </button>
+              </div>
+
+              {f2ReportType === "nps" && (
+                <section className="int-card">
+                  <h3>Relatório de NPS</h3>
+                  <div className="int-table-wrap" style={{ marginTop: "14px" }}>
+                    <table className="int-table">
+                      <thead>
+                        <tr>
+                          <th>MÊS</th>
+                          <th>RESPOSTAS</th>
+                          <th>PROMOTORES</th>
+                          <th>DETRATORES</th>
+                          <th>NPS</th>
+                          <th>RESOLVIDA</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>Agosto</td>
+                          <td>1.712</td>
+                          <td>66%</td>
+                          <td>12%</td>
+                          <td>
+                            <b>54</b>
+                          </td>
+                          <td>76%</td>
+                        </tr>
+                        <tr>
+                          <td>Setembro</td>
+                          <td>1.835</td>
+                          <td>69%</td>
+                          <td>10%</td>
+                          <td>
+                            <b>59</b>
+                          </td>
+                          <td>79%</td>
+                        </tr>
+                        <tr>
+                          <td>Outubro</td>
+                          <td>1.904</td>
+                          <td>71%</td>
+                          <td>9%</td>
+                          <td>
+                            <b>62</b>
+                          </td>
+                          <td>81%</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <TablePagination />
+                  </div>
+                </section>
+              )}
+
+              {f2ReportType === "comunicacao" && (
+                <section className="int-card">
+                  <div className="int-toolbar">
+                    <h3>Relatório consolidado de comunicação</h3>
+                    {role === "gestor" && (
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => {
+                          setC1Tab("r");
+                          setScreen("C1");
+                        }}
+                      >
+                        Abrir campanha em C1
+                      </button>
+                    )}
+                  </div>
+                  <div className="int-table-wrap" style={{ marginTop: "14px" }}>
+                    <table className="int-table">
+                      <thead>
+                        <tr>
+                          <th>CAMPANHA</th>
+                          <th>PERÍODO</th>
+                          <th>ENVIADOS</th>
+                          <th>ENTREGUES</th>
+                          <th>ABERTURA</th>
+                          <th>CLIQUES</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>
+                            <b>Pesquisa Empretec 2026</b>
+                          </td>
+                          <td>Outubro/2026</td>
+                          <td>15.929</td>
+                          <td>15.611 (98,0%)</td>
+                          <td>54,6%</td>
+                          <td>11,2%</td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <b>Lembrete: pesquisa de satisfação</b>
+                          </td>
+                          <td>Contínua</td>
+                          <td>2.140</td>
+                          <td>2.118 (99,0%)</td>
+                          <td>61,3%</td>
+                          <td>38,9%</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <TablePagination />
+                  </div>
+                </section>
+              )}
+
+              {f2ReportType === "melhorias" && (
+                <section className="int-card">
+                  <div className="int-toolbar">
+                    <h3>Relatório anual de melhorias (O5)</h3>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => setScreen("O5")}
+                    >
+                      Ver planos em O5
+                    </button>
+                  </div>
+                  <div className="int-table-wrap" style={{ marginTop: "14px" }}>
+                    <table className="int-table">
+                      <thead>
+                        <tr>
+                          <th>PLANO DE AÇÃO</th>
+                          <th>TIPO</th>
+                          <th>RESPONSÁVEL</th>
+                          <th>PRAZO</th>
+                          <th>MANIFESTAÇÕES</th>
+                          <th>STATUS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><b>Confirmar inscrição em até 48 h</b></td>
+                          <td>Estruturante</td>
+                          <td>Juliana Prado · Capacitação GO</td>
+                          <td>15/12/2026</td>
+                          <td>14</td>
+                          <td><span className="int-badge amber">Em andamento (60%)</span></td>
+                        </tr>
+                        <tr>
+                          <td><b>Roteiro da Central para turmas lotadas</b></td>
+                          <td>Pontual</td>
+                          <td>Central de Relacionamento</td>
+                          <td>30/10/2026</td>
+                          <td>6</td>
+                          <td><span className="int-badge green">Concluído (100%)</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <TablePagination />
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -2782,27 +4262,117 @@ export function InternalSystem({
                 </div>
               </div>
               <div className="int-grid-aside">
-                <section className="int-card">
-                  <h3>Campos selecionados (48 de 48)</h3>
-                  <p className="field-hint" style={{ marginTop: "8px" }}>
-                    Identificação (5), Classificação (4), Prazos e status (5), Manifestante (7),
-                    Encaminhamentos (4) e Pesquisa de satisfação (3).
-                  </p>
+                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div className="int-toolbar">
+                    <h3 style={{ margin: 0 }}>Grupos de campos para exportação</h3>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() =>
+                        setF3Groups((prev) =>
+                          prev.length === 6
+                            ? []
+                            : [
+                                "Identificação",
+                                "Classificação",
+                                "Prazos e status",
+                                "Manifestante",
+                                "Encaminhamentos",
+                                "Pesquisa de satisfação",
+                              ],
+                        )
+                      }
+                    >
+                      {f3Groups.length === 6 ? "Desmarcar todos" : "Selecionar todos (48 campos)"}
+                    </button>
+                  </div>
+                  <div className="two-cols">
+                    {[
+                      ["Identificação", "5 campos · Protocolo, Data, Canal, Unidade, Operador"],
+                      ["Classificação", "4 campos · Natureza, Categoria, Subcategoria, Tags"],
+                      ["Prazos e status", "5 campos · Situação, Prazo, Conclusão, Dias úteis"],
+                      ["Manifestante", "7 campos · Nome, CPF, E-mail, UF, Tipo, Gênero"],
+                      ["Encaminhamentos", "4 campos · Área, Interlocutor, Envio, Devolução"],
+                      ["Pesquisa de satisfação", "3 campos · Nota NPS, Resolvida, Comentário"],
+                    ].map(([groupName, desc]) => (
+                      <label
+                        key={groupName}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          padding: "10px",
+                          borderRadius: "8px",
+                          border: "1px solid #e2e8f0",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={f3Groups.includes(groupName)}
+                          onChange={() =>
+                            setF3Groups((prev) =>
+                              prev.includes(groupName)
+                                ? prev.filter((g) => g !== groupName)
+                                : [...prev, groupName],
+                            )
+                          }
+                        />
+                        <span>
+                          <b>{groupName}</b>
+                          <small className="field-hint" style={{ display: "block" }}>
+                            {desc}
+                          </small>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 </section>
                 <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <h3>Formato</h3>
                   <div className="two-cols">
-                    <div className="int-card" style={{ borderColor: "var(--green)", background: "#e9f8ef" }}>
+                    <button
+                      type="button"
+                      className="int-card"
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                        borderColor: f3Format === "CSV" ? "var(--green)" : undefined,
+                        background: f3Format === "CSV" ? "#e9f8ef" : undefined,
+                      }}
+                      onClick={() => setF3Format("CSV")}
+                    >
                       <b>CSV</b>
                       <p className="field-hint">UTF-8, separador ;</p>
-                    </div>
-                    <div className="int-card">
+                    </button>
+                    <button
+                      type="button"
+                      className="int-card"
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                        borderColor: f3Format === "XLSX" ? "var(--green)" : undefined,
+                        background: f3Format === "XLSX" ? "#e9f8ef" : undefined,
+                      }}
+                      onClick={() => setF3Format("XLSX")}
+                    >
                       <b>XLSX</b>
                       <p className="field-hint">Planilha Excel</p>
-                    </div>
+                    </button>
                   </div>
-                  <button className="button primary full" onClick={() => setModal("gerado")}>
-                    Gerar arquivo
+                  <div className="int-alert warn">
+                    <span className="material-symbols-outlined">shield</span>
+                    <span>
+                      Volumes acima de <b>5.000 registros</b> geram alerta automático de segurança
+                      para o auditor em G2 (RN-45).
+                    </span>
+                  </div>
+                  <button
+                    className="button primary full"
+                    disabled={f3Groups.length === 0}
+                    onClick={() => setModal("gerado")}
+                  >
+                    Gerar arquivo ({f3Format})
                   </button>
                 </section>
               </div>
@@ -2828,62 +4398,184 @@ export function InternalSystem({
                   </div>
                 </div>
               </div>
-              <section className="int-card">
-                <h3>Tabela: manifestacao (48 campos)</h3>
-                <p className="field-hint" style={{ marginTop: "6px" }}>
-                  Endpoint OData: https://api.ouvidoria.empresa1.com.br/bi/v1/odata
-                </p>
-              </section>
+              <div className="two-cols" style={{ gridTemplateColumns: "240px minmax(0, 1fr)", alignItems: "start" }}>
+                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <strong style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>
+                    TABELAS EXPOSTAS AO BI
+                  </strong>
+                  {[
+                    "manifestacao",
+                    "evento_linha_tempo",
+                    "encaminhamento",
+                    "anexo",
+                    "pesquisa_satisfacao",
+                    "categoria",
+                    "unidade",
+                    "usuario",
+                  ].map((tbl) => (
+                    <button
+                      key={tbl}
+                      type="button"
+                      className={`internal-nav-item ${f4Table === tbl ? "active" : ""}`}
+                      onClick={() => setF4Table(tbl)}
+                    >
+                      <span style={{ fontFamily: "monospace", fontSize: "13px" }}>{tbl}</span>
+                    </button>
+                  ))}
+                  <p className="field-hint" style={{ marginTop: "8px" }}>
+                    Esquema <code>den.*</code> nunca é exposto ao BI (RN-32).
+                  </p>
+                </section>
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <section className="int-card">
+                    <h3 style={{ fontFamily: "monospace" }}>Tabela: {f4Table}</h3>
+                    <div className="int-table-wrap" style={{ marginTop: "12px" }}>
+                      <table className="int-table">
+                        <thead>
+                          <tr>
+                            <th>CAMPO</th>
+                            <th>TIPO</th>
+                            <th>CHAVE</th>
+                            <th>DESCRIÇÃO</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>id</td>
+                            <td>uuid</td>
+                            <td><span className="int-badge green">PK</span></td>
+                            <td>Identificador único do registro</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>protocolo</td>
+                            <td>char(11)</td>
+                            <td>único</td>
+                            <td>Formato AAAA-NNNNNN (ex.: 2026-000123)</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>natureza_id</td>
+                            <td>int</td>
+                            <td><span className="int-badge">FK</span></td>
+                            <td>→ natureza.id</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>categoria_id</td>
+                            <td>int</td>
+                            <td><span className="int-badge">FK</span></td>
+                            <td>→ categoria.id (árvore)</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>unidade_id</td>
+                            <td>int</td>
+                            <td><span className="int-badge">FK</span></td>
+                            <td>→ unidade.id</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontFamily: "monospace" }}>prazo_em</td>
+                            <td>date</td>
+                            <td>—</td>
+                            <td>Vencimento calculado pelo motor de prazos</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                  <section className="int-card">
+                    <h3>Conector OData (Power BI · QlikSense)</h3>
+                    <p className="field-hint" style={{ marginTop: "6px" }}>
+                      Endpoint OData: <code>https://api.ouvidoria.empresa1.com.br/bi/v1/odata</code> ·
+                      Extração incremental por <code>atualizado_em</code>.
+                    </p>
+                  </section>
+                </div>
+              </div>
             </div>
           )}
 
           {/* ================= G1, G2, G3: AUDITORIA ================= */}
-          {screen === "G1" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1>Trilha de auditoria</h1>
+          {screen === "G1" && (() => {
+            const auditRows = [
+              { dt: "03/11 10:52:07", user: "Ana Paula Ribeiro", op: "Exportação", target: "342 registros · CSV", diff: "—" },
+              { dt: "03/11 11:02:44", user: "Helena Costa", op: "Visualização de denúncia", target: "2026-000140", diff: "—" },
+              { dt: "23/10 09:05:12", user: "Ana Paula Ribeiro", op: "Alteração de classificação", target: "2026-000123", diff: "Cursos online → Cursos presenciais" },
+              { dt: "03/11 09:58:31", user: "Bruno Tavares", op: "Permissões", target: "Perfil Interlocutor", diff: "exportar: sim → exportar: não" },
+              { dt: "03/11 09:41:02", user: "desconhecido", op: "Tentativa negada", target: "Login · IP 187.•••.•••.12", diff: "—" },
+            ].filter((r) => {
+              if (g1UserFilter !== "Todos" && r.user !== g1UserFilter) return false;
+              if (g1OpFilter !== "Todas" && r.op !== g1OpFilter) return false;
+              if (g1Search.trim() && !`${r.user} ${r.op} ${r.target} ${r.diff}`.toLowerCase().includes(g1Search.trim().toLowerCase())) return false;
+              return true;
+            });
+            return (
+              <div className="int-page">
+                <div className="int-page-head">
+                  <div>
+                    <h1>Trilha de auditoria</h1>
+                    <p className="field-hint" style={{ margin: "4px 0 0" }}>
+                      Eventos imutáveis (somente leitura · RN-44).
+                    </p>
+                  </div>
+                </div>
+                <section className="int-card">
+                  <div className="two-cols" style={{ gridTemplateColumns: "1fr 1fr 1.2fr" }}>
+                    <label>
+                      Usuário
+                      <select value={g1UserFilter} onChange={(e) => setG1UserFilter(e.target.value)}>
+                        <option>Todos</option>
+                        <option>Ana Paula Ribeiro</option>
+                        <option>Helena Costa</option>
+                        <option>Bruno Tavares</option>
+                      </select>
+                    </label>
+                    <label>
+                      Operação
+                      <select value={g1OpFilter} onChange={(e) => setG1OpFilter(e.target.value)}>
+                        <option>Todas</option>
+                        <option>Exportação</option>
+                        <option>Visualização de denúncia</option>
+                        <option>Alteração de classificação</option>
+                        <option>Permissões</option>
+                        <option>Tentativa negada</option>
+                      </select>
+                    </label>
+                    <label>
+                      Buscar protocolo ou tela
+                      <input
+                        placeholder="Ex.: 2026-000123"
+                        value={g1Search}
+                        onChange={(e) => setG1Search(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </section>
+                <div className="int-table-wrap">
+                  <table className="int-table">
+                    <thead>
+                      <tr>
+                        <th>DATA E HORA</th>
+                        <th>USUÁRIO</th>
+                        <th>OPERAÇÃO</th>
+                        <th>REGISTRO AFETADO</th>
+                        <th>VALOR ANTERIOR → NOVO</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditRows.map((r, i) => (
+                        <tr key={i}>
+                          <td className="protocol-number">{r.dt}</td>
+                          <td>{r.user}</td>
+                          <td>{r.op}</td>
+                          <td className="protocol-number">{r.target}</td>
+                          <td>{r.diff}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <TablePagination />
                 </div>
               </div>
-              <div className="int-table-wrap">
-                <table className="int-table">
-                  <thead>
-                    <tr>
-                      <th>DATA E HORA</th>
-                      <th>USUÁRIO</th>
-                      <th>OPERAÇÃO</th>
-                      <th>REGISTRO AFETADO</th>
-                      <th>VALOR ANTERIOR → NOVO</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="protocol-number">03/11 10:52:07</td>
-                      <td>Ana Paula Ribeiro</td>
-                      <td>Exportação</td>
-                      <td>342 registros · CSV</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td className="protocol-number">03/11 11:02:44</td>
-                      <td>Helena Costa</td>
-                      <td>Visualização de denúncia</td>
-                      <td className="protocol-number">2026-000140</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td className="protocol-number">23/10 09:05:12</td>
-                      <td>Ana Paula Ribeiro</td>
-                      <td>Alteração de classificação</td>
-                      <td className="protocol-number">2026-000123</td>
-                      <td>Cursos online → Cursos presenciais</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <TablePagination />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {screen === "G2" && (
             <div className="int-page">
@@ -2891,7 +4583,23 @@ export function InternalSystem({
                 <div>
                   <h1>Alertas de segurança</h1>
                 </div>
+                <button
+                  type="button"
+                  className="button secondary compact"
+                  onClick={() => setModal("incidenteAnpd")}
+                >
+                  Registrar incidente (ANPD · 3 dias úteis)
+                </button>
               </div>
+              {g2Incidents.length > 0 && (
+                <div className="int-alert warn">
+                  <span className="material-symbols-outlined">warning</span>
+                  <span>
+                    <b>Incidente registrado (RN-46):</b> {g2Incidents[0].title} · prazo de
+                    comunicação ANPD/titulares: <b>{g2Incidents[0].deadline}</b>.
+                  </span>
+                </div>
+              )}
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 {[
                   [
@@ -2912,16 +4620,32 @@ export function InternalSystem({
                     "03/11 02:14",
                     "Aguardando justificativa",
                   ],
-                ].map(([t, d, w, s]) => (
-                  <article className="int-card int-toolbar" key={t}>
-                    <div>
-                      <b>{t}</b> <span className="field-hint">· {w}</span>
-                      <p style={{ margin: "4px 0" }}>{d}</p>
-                      <span className="field-hint">{s}</span>
-                    </div>
-                    <button className="button primary compact">Tratar</button>
-                  </article>
-                ))}
+                ].map(([t, d, w, s]) => {
+                  const treated = g2TreatedAlerts.includes(t);
+                  return (
+                    <article className="int-card int-toolbar" key={t}>
+                      <div>
+                        <b>{t}</b> <span className="field-hint">· {w}</span>
+                        <p style={{ margin: "4px 0" }}>{d}</p>
+                        <span className="field-hint">{treated ? "Tratado com justificativa" : s}</span>
+                      </div>
+                      {treated ? (
+                        <span className="int-badge green">Tratado</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button primary compact"
+                          onClick={() => {
+                            setG2ActiveAlert(t);
+                            setModal("tratarAlerta");
+                          }}
+                        >
+                          Tratar
+                        </button>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2999,8 +4723,8 @@ export function InternalSystem({
           )}
 
           {/* ================= A1..A7 & C1: ADMINISTRAÇÃO E COMUNICAÇÃO ================= */}
-          {ACTIVE_SCREENS.has(screen) && ["A1", "A2"].includes(screen) && (
-            <AdminScreens screen={screen} setScreen={navigateScreen} setModal={setModal} />
+          {isScreenEnabled(screen) && ["A1", "A2", "A3", "A4", "A5", "A6", "A7"].includes(screen) && (
+            <AdminScreens screen={screen} setScreen={navigateToScreen} setModal={setModal} />
           )}
 
           {screen === "C1" && (
@@ -3008,13 +4732,495 @@ export function InternalSystem({
               <div className="int-page-head">
                 <div>
                   <h1>Campanhas de e-mail</h1>
+                  <p className="field-hint" style={{ marginTop: "4px" }}>
+                    Disparos manuais e automáticos ao público, na identidade visual da Empresa 1. Quem
+                    não autorizou contato fica fora.
+                  </p>
+                </div>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => {
+                      setF2ReportType("comunicacao");
+                      setScreen("F2");
+                    }}
+                  >
+                    Ver relatórios
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    onClick={() => {
+                      setC1StatusMsg(null);
+                      setC1Tab("e");
+                    }}
+                  >
+                    Nova campanha
+                  </button>
                 </div>
               </div>
-              <section className="int-card">
-                <p>
-                  Módulo <b>C1</b> ativo e padronizado no sistema interno da Ouvidoria Empresa 1.
-                </p>
-              </section>
+
+              <div className="adm-underline-tabs">
+                {[
+                  ["l", "Campanhas"],
+                  ["e", "Editor de template"],
+                  ["s", "Segmentação"],
+                  ["r", "Relatório · Pesquisa Empretec"],
+                ].map(([k, l]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={c1Tab === k ? "active" : ""}
+                    onClick={() => {
+                      setC1StatusMsg(null);
+                      setC1Tab(k as typeof c1Tab);
+                    }}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+
+              {c1StatusMsg && (
+                <div className="int-alert info" role="status">
+                  <span>{c1StatusMsg}</span>
+                </div>
+              )}
+
+              {c1Tab === "l" && (
+                <section className="int-card">
+                  <div className="int-table-wrap">
+                    <table className="int-table">
+                      <thead>
+                        <tr>
+                          <th>CAMPANHA</th>
+                          <th>TIPO</th>
+                          <th>SEGMENTO</th>
+                          <th>STATUS</th>
+                          <th>ENVIADOS</th>
+                          <th>ABERTURA</th>
+                          <th>CLIQUES</th>
+                          <th>AÇÕES</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>
+                            <b>Pesquisa Empretec 2026</b>
+                          </td>
+                          <td>Manual</td>
+                          <td>Clientes GO, BA · contato autorizado</td>
+                          <td>
+                            <span className="int-badge green">Enviada 27/10</span>
+                          </td>
+                          <td>15.929</td>
+                          <td>54,6%</td>
+                          <td>11,2%</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => setC1Tab("r")}
+                            >
+                              Ver relatório
+                            </button>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <b>Semana do MEI: inscrições</b>
+                          </td>
+                          <td>Manual</td>
+                          <td>MEI · todas as UFs</td>
+                          <td>
+                            <span className="int-badge blue">Agendada 10/11</span>
+                          </td>
+                          <td>—</td>
+                          <td>—</td>
+                          <td>—</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => setC1Tab("e")}
+                            >
+                              Editar
+                            </button>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <b>Lembrete: pesquisa de satisfação</b>
+                          </td>
+                          <td>Automática</td>
+                          <td>Protocolos encerrados há 3 dias</td>
+                          <td>
+                            <span className="int-badge green">Ativa</span>
+                          </td>
+                          <td>2.140</td>
+                          <td>61,3%</td>
+                          <td>38,9%</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => setC1Tab("e")}
+                            >
+                              Editar
+                            </button>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <b>Novo canal WhatsApp da Ouvidoria</b>
+                          </td>
+                          <td>Manual</td>
+                          <td>Manifestantes 2025–2026</td>
+                          <td>
+                            <span className="int-badge">Rascunho</span>
+                          </td>
+                          <td>—</td>
+                          <td>—</td>
+                          <td>—</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => setC1Tab("e")}
+                            >
+                              Editar
+                            </button>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <TablePagination />
+                  </div>
+                </section>
+              )}
+
+              {c1Tab === "e" && (
+                <div className="two-cols" style={{ alignItems: "start" }}>
+                  <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                    <label>
+                      Assunto
+                      <input
+                        value={c1Subject}
+                        onChange={(e) => setC1Subject(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Remetente
+                      <select
+                        value={c1Sender}
+                        onChange={(e) => setC1Sender(e.target.value)}
+                      >
+                        <option>Ouvidoria Empresa 1 &lt;ouvidoria@empresa1.com.br&gt;</option>
+                        <option>Relacionamento Empresa 1 &lt;relacionamento@empresa1.com.br&gt;</option>
+                      </select>
+                    </label>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <strong style={{ fontSize: "13px" }}>Blocos</strong>
+                      <div className="c1-block-row">
+                        <span className="material-symbols-outlined">drag_indicator</span>
+                        <span>Cabeçalho com logo</span>
+                      </div>
+                      <div className="c1-block-row">
+                        <span className="material-symbols-outlined">drag_indicator</span>
+                        <span>
+                          Texto · saudação com <span className="c1-var-chip">{"{{nome}}"}</span>
+                        </span>
+                      </div>
+                      <div className="c1-block-row">
+                        <span className="material-symbols-outlined">drag_indicator</span>
+                        <span>Botão · "Responder pesquisa"</span>
+                      </div>
+                      <div className="c1-block-row">
+                        <span className="material-symbols-outlined">drag_indicator</span>
+                        <span>Rodapé · descadastro e LGPD</span>
+                      </div>
+                    </div>
+
+                    <div className="button-row" style={{ justifyContent: "space-between", marginTop: "4px" }}>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => setC1StatusMsg("Rascunho do template salvo.")}
+                      >
+                        Salvar rascunho
+                      </button>
+                      <button
+                        type="button"
+                        className="button primary compact"
+                        onClick={() => {
+                          setC1StatusMsg(null);
+                          setC1Tab("s");
+                        }}
+                      >
+                        Avançar para segmentação
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="c1-mail-preview">
+                    <div className="c1-mail-head">
+                      <span>
+                        <b>De:</b> {c1Sender}
+                      </span>
+                      <span>
+                        <b>Assunto:</b> {c1Subject}
+                      </span>
+                    </div>
+                    <div className="c1-mail-band">
+                      <span className="c1-mail-logo">LOGO EMPRESA 1</span>
+                      <b>Ouvidoria</b>
+                    </div>
+                    <div className="c1-mail-body">
+                      <p>Olá, Carla!</p>
+                      <p>
+                        Você participou do Empretec em outubro. Conte para a gente como foi: são 3
+                        perguntas rápidas.
+                      </p>
+                      <div>
+                        <button
+                          type="button"
+                          className="button primary compact"
+                          onClick={() => goPublic("rating")}
+                        >
+                          Responder pesquisa
+                        </button>
+                      </div>
+                      <p className="field-hint">
+                        Você recebe este e-mail porque autorizou contato. Descadastrar.
+                      </p>
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {c1Tab === "s" && (
+                <div className="two-cols" style={{ alignItems: "start" }}>
+                  <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                    <label>
+                      Tipo de participante
+                      <select defaultValue="Cliente — empreendedor">
+                        <option>Cliente — empreendedor</option>
+                        <option>Cidadão</option>
+                        <option>Fornecedor</option>
+                        <option>Colaborador</option>
+                      </select>
+                    </label>
+                    <label>
+                      UF
+                      <input defaultValue="GO, BA" />
+                    </label>
+                    <label>
+                      Gênero
+                      <select defaultValue="Todos">
+                        <option>Todos</option>
+                        <option>Feminino</option>
+                        <option>Masculino</option>
+                        <option>Outro</option>
+                      </select>
+                    </label>
+                    <label>
+                      Participou de
+                      <input defaultValue="Empretec · out/2026" />
+                    </label>
+
+                    {c1SegExtraRule && (
+                      <label>
+                        Autorização LGPD
+                        <select defaultValue="Somente contato autorizado">
+                          <option>Somente contato autorizado</option>
+                        </select>
+                      </label>
+                    )}
+
+                    <div>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => setC1SegExtraRule(true)}
+                      >
+                        + Adicionar regra
+                      </button>
+                    </div>
+
+                    <div className="button-row" style={{ justifyContent: "space-between", marginTop: "6px" }}>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => setC1Tab("e")}
+                      >
+                        Voltar ao editor
+                      </button>
+                      <button
+                        type="button"
+                        className="button primary compact"
+                        onClick={() => {
+                          setC1Tab("l");
+                          setC1StatusMsg("Campanha agendada para envio com 18.240 contatos elegíveis.");
+                        }}
+                      >
+                        Agendar envio
+                      </button>
+                    </div>
+                  </section>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                    <section className="int-kpi">
+                      <span>Contatos no segmento</span>
+                      <b>18.240</b>
+                    </section>
+                    <div className="int-alert warn">
+                      <span className="material-symbols-outlined">shield</span>
+                      <span>
+                        <b>2.311 contatos ficam de fora</b> porque não autorizaram contato (LGPD).
+                      </span>
+                    </div>
+                    <div className="int-alert info">
+                      <span className="material-symbols-outlined">info</span>
+                      <span>
+                        Base higienizada em 01/11: 418 e-mails inválidos removidos. Envio pela caixa
+                        institucional da Ouvidoria, com IP exclusivo.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {c1Tab === "r" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <div className="int-kpi-grid">
+                    <div className="int-kpi">
+                      <span>Enviados</span>
+                      <b>15.929</b>
+                    </div>
+                    <div className="int-kpi">
+                      <span>Entregues</span>
+                      <b>15.611</b>
+                      <em>98,0%</em>
+                    </div>
+                    <div className="int-kpi">
+                      <span>Aberturas</span>
+                      <b>8.520</b>
+                      <em style={{ color: "var(--green)" }}>54,6%</em>
+                    </div>
+                    <div className="int-kpi">
+                      <span>Cliques</span>
+                      <b>1.748</b>
+                      <em>11,2%</em>
+                    </div>
+                    <div className="int-kpi">
+                      <span>Erros · descadastros</span>
+                      <b>318 · 42</b>
+                    </div>
+                  </div>
+
+                  <div className="two-cols">
+                    <section className="int-card">
+                      <h3>Aberturas por dia</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
+                        {[
+                          ["27/10", 3120],
+                          ["28/10", 2410],
+                          ["29/10", 1290],
+                          ["30/10", 820],
+                          ["31/10", 540],
+                          ["01/11", 380],
+                          ["02/11", 260],
+                        ].map(([day, val]) => (
+                          <div key={String(day)} className="c1-bar-row">
+                            <span>{day}</span>
+                            <div className="c1-bar-track">
+                              <div
+                                className="c1-bar-fill"
+                                style={{ width: `${Math.round((Number(val) / 3120) * 100)}%` }}
+                              />
+                            </div>
+                            <b>{Number(val).toLocaleString("pt-BR")}</b>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    <section className="int-card">
+                      <h3>Mapa de cliques</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
+                        {[
+                          ["Responder pesquisa", 1302],
+                          ["Ver próximas turmas", 281],
+                          ["Falar com a Ouvidoria", 119],
+                          ["Descadastrar", 46],
+                        ].map(([label, val]) => (
+                          <div key={String(label)} className="c1-bar-row c1-bar-row-wide">
+                            <span>{label}</span>
+                            <div className="c1-bar-track">
+                              <div
+                                className="c1-bar-fill"
+                                style={{ width: `${Math.round((Number(val) / 1302) * 100)}%` }}
+                              />
+                            </div>
+                            <b>{Number(val).toLocaleString("pt-BR")}</b>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+
+                  <section className="int-card">
+                    <div className="int-toolbar">
+                      <h3>Abertura por destinatário</h3>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => {
+                          setF2ReportType("comunicacao");
+                          setScreen("F2");
+                        }}
+                      >
+                        Ver no relatório de comunicação
+                      </button>
+                    </div>
+                    <div className="int-table-wrap" style={{ marginTop: "12px" }}>
+                      <table className="int-table">
+                        <thead>
+                          <tr>
+                            <th>DESTINATÁRIO</th>
+                            <th>UF</th>
+                            <th>ABRIU</th>
+                            <th>CLICOU</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>carla.mendes@gmail.com</td>
+                            <td>GO</td>
+                            <td>27/10 09:14</td>
+                            <td>Responder pesquisa</td>
+                          </tr>
+                          <tr>
+                            <td>joao.alves@hotmail.com</td>
+                            <td>BA</td>
+                            <td>27/10 11:40</td>
+                            <td>—</td>
+                          </tr>
+                          <tr>
+                            <td>contato@mendesdoces.com.br</td>
+                            <td>GO</td>
+                            <td>Não abriu</td>
+                            <td>—</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <TablePagination />
+                    </div>
+                  </section>
+                </div>
+              )}
             </div>
           )}
 
@@ -3046,11 +5252,30 @@ export function InternalSystem({
               </div>
 
               <div className="how-grid">
-                {[
-                  ["Vídeo", "Triagem e classificação", "6 min"],
-                  ["Manual", "Tratamento da manifestação", "32 páginas"],
-                  ["Guia rápido", "Encaminhar e revisar minutas", "2 páginas"],
-                ].map(([type, title, duration]) => (
+                {(
+                  {
+                    op: [
+                      ["Vídeo", "Triagem e classificação", "6 min"],
+                      ["Manual", "Tratamento da manifestação", "32 páginas"],
+                      ["Guia rápido", "Encaminhar e revisar minutas", "2 páginas"],
+                    ],
+                    gest: [
+                      ["Vídeo", "Dashboards e relatórios gerenciais", "9 min"],
+                      ["Manual", "Perfis, filas e permissões", "24 páginas"],
+                      ["Guia rápido", "Campanhas e exportação", "2 páginas"],
+                    ],
+                    int: [
+                      ["Vídeo", "Responder uma demanda em 3 minutos", "3 min"],
+                      ["Guia rápido", "O que fazer quando não é da sua área", "1 página"],
+                      ["Manual", "Prazos e prorrogação de resposta", "6 páginas"],
+                    ],
+                    et: [
+                      ["Vídeo", "Caso de denúncia e dupla custódia", "8 min"],
+                      ["Manual", "Evidências e cadeia de custódia", "18 páginas"],
+                      ["Guia rápido", "Registrar resultado e penalidades", "2 páginas"],
+                    ],
+                  }[h1Tab] || []
+                ).map(([type, title, duration]) => (
                   <section className="int-card" key={title}>
                     <span className="int-badge green">{type}</span>
                     <strong style={{ display: "block", marginTop: "8px", fontSize: "16px" }}>
@@ -3122,6 +5347,15 @@ export function InternalSystem({
                 {modal === "obsInterna" && "Observação interna"}
                 {modal === "convidarTemp" && "Convidar usuário temporário ou externo"}
                 {modal === "bloqueioUsuario" && "Pedir bloqueio de usuário"}
+                {modal === "atribuirLote" && "Atribuir responsável em lote"}
+                {modal === "r1NaoArea" && "Não é da minha área"}
+                {modal === "r1Prorrog" && "Pedir prorrogação de prazo da área"}
+                {modal === "designarInv" && "Designar investigador"}
+                {modal === "redistribuirDen" && "Redistribuir denúncia"}
+                {modal === "arquivarDen" && "Arquivar por falta de elementos"}
+                {modal === "duplaCustodia" && "Pedir acesso · dupla autorização"}
+                {modal === "tratarAlerta" && `Tratar alerta · ${g2ActiveAlert}`}
+                {modal === "incidenteAnpd" && "Registrar incidente de segurança (ANPD · RN-46)"}
               </h3>
               <button
                 type="button"
@@ -3253,21 +5487,83 @@ export function InternalSystem({
 
               {modal === "encaminhar" && (
                 <>
-                  <div className="two-cols">
-                    <label>
-                      Área <span className="req-star">*</span>
-                      <select defaultValue="Unidade de Capacitação — Empresa 1/GO">
-                        <option>Unidade de Capacitação — Empresa 1/GO</option>
-                        <option>Unidade Financeira — Empresa 1/GO</option>
-                      </select>
-                    </label>
-                    <label>
-                      Interlocutor <span className="req-star">*</span>
-                      <select defaultValue="Rafael Lima">
-                        <option>Rafael Lima</option>
-                        <option>Juliana Prado</option>
-                      </select>
-                    </label>
+                  {o4Forwards.map((fw, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr 130px",
+                        gap: "10px",
+                        paddingBottom: "8px",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <label>
+                        Área {idx + 1} <span className="req-star">*</span>
+                        <select
+                          value={fw.area}
+                          onChange={(e) =>
+                            setO4Forwards((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, area: e.target.value } : item,
+                              ),
+                            )
+                          }
+                        >
+                          <option>Unidade de Capacitação — Empresa 1/GO</option>
+                          <option>Unidade Financeira — Empresa 1/GO</option>
+                          <option>Central de Relacionamento</option>
+                        </select>
+                      </label>
+                      <label>
+                        Interlocutor <span className="req-star">*</span>
+                        <select
+                          value={fw.interlocutor}
+                          onChange={(e) =>
+                            setO4Forwards((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, interlocutor: e.target.value } : item,
+                              ),
+                            )
+                          }
+                        >
+                          <option>Rafael Lima</option>
+                          <option>Juliana Prado</option>
+                          <option>Paulo Henrique Sá</option>
+                        </select>
+                      </label>
+                      <label>
+                        Prazo
+                        <input
+                          value={fw.deadline}
+                          onChange={(e) =>
+                            setO4Forwards((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, deadline: e.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  ))}
+                  <div>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() =>
+                        setO4Forwards((prev) => [
+                          ...prev,
+                          {
+                            area: "Unidade Financeira — Empresa 1/GO",
+                            interlocutor: "Juliana Prado",
+                            deadline: "04/11/2026",
+                          },
+                        ])
+                      }
+                    >
+                      + Encaminhar também para outra área (RN-19)
+                    </button>
                   </div>
                   <label>
                     Orientação ao interlocutor
@@ -3373,6 +5669,212 @@ export function InternalSystem({
                       <option>15 dias</option>
                     </select>
                   </label>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <span style={{ fontSize: "13px" }}>
+                      Convite anterior: <b>julio.barros@go.empresa1.com.br</b> · token vencido
+                    </span>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => setO4ResentInvite(true)}
+                    >
+                      {o4ResentInvite ? "Reenviado (2h)" : "Reenviar convite"}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {modal === "atribuirLote" && (
+                <>
+                  <p style={{ fontSize: "14px", margin: 0 }}>
+                    Atribuir responsável para <b>{o2CheckedProts.length}</b> protocolo(s)
+                    selecionado(s).
+                  </p>
+                  <label>
+                    Responsável
+                    <select
+                      value={o2BulkAssignee}
+                      onChange={(e) => setO2BulkAssignee(e.target.value)}
+                    >
+                      <option>Ana Paula</option>
+                      <option>Diego Martins</option>
+                      <option>Marina Queiroz</option>
+                    </select>
+                  </label>
+                </>
+              )}
+
+              {modal === "r1NaoArea" && (
+                <>
+                  <label>
+                    Qual área deveria responder? (opcional)
+                    <input defaultValue="Unidade Financeira — Empresa 1/GO" />
+                  </label>
+                  <label>
+                    Explique o motivo <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="A questão do reembolso é da área financeira. A capacitação só confirma vaga."
+                    />
+                  </label>
+                </>
+              )}
+
+              {modal === "r1Prorrog" && (
+                <>
+                  <div className="two-cols">
+                    <label>
+                      Prazo atual
+                      <input defaultValue="31/10/2026" readOnly />
+                    </label>
+                    <label>
+                      Novo prazo sugerido
+                      <input defaultValue="05/11/2026" />
+                    </label>
+                  </div>
+                  <label>
+                    Motivo <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="Aguardando a conciliação bancária do pagamento."
+                    />
+                  </label>
+                </>
+              )}
+
+              {modal === "designarInv" && (
+                <>
+                  <label>
+                    Investigador (sem conflito com o caso · RN-54)
+                    <select defaultValue="Paulo Viana — Auditoria Interna">
+                      <option>Paulo Viana — Auditoria Interna</option>
+                      <option>Otávio Brandão — Comissão de Ética</option>
+                    </select>
+                  </label>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    O acesso termina automaticamente quando a apuração é concluída.
+                  </p>
+                </>
+              )}
+
+              {modal === "redistribuirDen" && (
+                <>
+                  <label>
+                    Comissão de destino (RN-52)
+                    <select defaultValue="Comissão de Ética da Empresa 1/MG">
+                      <option>Comissão de Ética da Empresa 1/MG</option>
+                      <option>Comissão de Ética da Empresa 1/BA</option>
+                      <option>Comissão de diretoria</option>
+                    </select>
+                  </label>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="Denunciado é empregado da unidade; redistribuição conforme fluxograma."
+                    />
+                  </label>
+                </>
+              )}
+
+              {modal === "arquivarDen" && (
+                <>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      placeholder="Explique por que não há elementos para apurar..."
+                    />
+                  </label>
+                  <label>
+                    Texto de retorno ao denunciante
+                    <textarea
+                      rows={3}
+                      defaultValue="Sua denúncia foi analisada pela Comissão de Ética e arquivada por falta de elementos para apuração."
+                    />
+                  </label>
+                </>
+              )}
+
+              {modal === "duplaCustodia" && (
+                <>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="Analisar evidências anexadas para preparar o parecer da Comissão."
+                    />
+                  </label>
+                  <div className="two-cols">
+                    <label>
+                      Segundo autorizador (RN-35)
+                      <select defaultValue="Otávio Brandão — Comissão de Ética">
+                        <option>Otávio Brandão — Comissão de Ética</option>
+                        <option>Regina Matos — Presidente da Comissão</option>
+                      </select>
+                    </label>
+                    <label>
+                      Duração do acesso
+                      <select defaultValue="8 horas">
+                        <option>2 horas</option>
+                        <option>4 horas</option>
+                        <option>8 horas</option>
+                      </select>
+                    </label>
+                  </div>
+                </>
+              )}
+
+              {modal === "tratarAlerta" && (
+                <>
+                  <label>
+                    Decisão
+                    <select defaultValue="Justificado: manter bloqueio até revisão">
+                      <option>Justificado: desbloquear</option>
+                      <option>Justificado: manter bloqueio até revisão</option>
+                      <option>Uso indevido: encaminhar à Comissão de Ética</option>
+                    </select>
+                  </label>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="Exportação para relatório anual sem autorização prévia. Manter bloqueio até confirmação do gestor."
+                    />
+                  </label>
+                </>
+              )}
+
+              {modal === "incidenteAnpd" && (
+                <>
+                  <label>
+                    Descrição do incidente com dados pessoais <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      defaultValue="Acesso indevido detectado em lote de exportação."
+                    />
+                  </label>
+                  <label>
+                    Medidas imediatas adotadas
+                    <textarea
+                      rows={2}
+                      defaultValue="Sessões revogadas e bloqueio preventivo aplicado."
+                    />
+                  </label>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Prazo legal de comunicação à ANPD e aos titulares: <b>3 dias úteis</b> (RN-46).
+                  </p>
                 </>
               )}
 
@@ -3506,6 +6008,41 @@ export function InternalSystem({
                       setScreen("D1");
                     } else if (m === "minuta") {
                       goPublic("rating");
+                    } else if (m === "atribuirLote") {
+                      setO2RespOverrides((prev) => {
+                        const next = { ...prev };
+                        o2CheckedProts.forEach((p) => {
+                          next[p] = o2BulkAssignee;
+                        });
+                        return next;
+                      });
+                    } else if (m === "r1NaoArea") {
+                      setR1Feedback("Demanda devolvida à Ouvidoria como 'Não é da minha área'.");
+                    } else if (m === "r1Prorrog") {
+                      setR1Feedback("Pedido de prorrogação enviado à fila do Administrador (RN-14).");
+                    } else if (m === "designarInv") {
+                      setD2ActionMsg("Investigador designado ao caso (RN-54).");
+                    } else if (m === "redistribuirDen") {
+                      setD2ActionMsg("Caso redistribuído para a Comissão selecionada (RN-52).");
+                    } else if (m === "arquivarDen") {
+                      setD2ActionMsg("Caso arquivado por falta de elementos (arquivada).");
+                      setD2DecisionNote(
+                        "Decidido em 03/11/2026 por Helena Costa: arquivada por falta de elementos.",
+                      );
+                    } else if (m === "duplaCustodia") {
+                      setD2CustodyApproved(true);
+                      setD2ActionMsg("Dupla custódia aprovada por 8 horas (RN-35).");
+                    } else if (m === "tratarAlerta") {
+                      setG2TreatedAlerts((prev) => [...prev, g2ActiveAlert]);
+                    } else if (m === "incidenteAnpd") {
+                      setG2Incidents((prev) => [
+                        {
+                          title: "Incidente com dados pessoais",
+                          date: "24/11/2026",
+                          deadline: "27/11/2026 (3 dias úteis)",
+                        },
+                        ...prev,
+                      ]);
                     }
                   }}
                 >

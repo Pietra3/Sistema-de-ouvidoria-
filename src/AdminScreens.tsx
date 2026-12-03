@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { TablePagination } from "./TablePagination";
 
 type OrgUnit = {
@@ -367,6 +367,240 @@ function getUserBadgeClass(status: AdminUser["status"]): string {
   return "int-badge";
 }
 
+type A3StatusId = "triagem" | "tratamento" | "area" | "minuta" | "manif" | "encerrada";
+type A3PhaseStatusId = "tratamento" | "minuta";
+
+type A3PhaseConfig = {
+  on: boolean;
+  rot: string;
+};
+
+type A3Transition = {
+  de: string;
+  para: string;
+  perfis: string[];
+  travas: string[];
+};
+
+type A3FlowConfig = {
+  fases: Record<A3PhaseStatusId, Record<string, A3PhaseConfig>>;
+  trans: Record<A3PhaseStatusId, A3Transition[]>;
+  opc: Record<string, boolean>;
+  acoes: Record<string, string>;
+};
+
+const A3_PHASE_CATALOG: Record<A3PhaseStatusId, string[]> = {
+  tratamento: [
+    "Análise inicial",
+    "Análise técnica",
+    "Análise jurídica",
+    "Redação da resposta",
+    "Validação do gestor",
+  ],
+  minuta: ["Revisão da minuta", "Validação do gestor"],
+};
+
+const A3_STATUSES: Array<{ id: A3StatusId; nome: string; etapa: string; calc?: boolean }> = [
+  { id: "triagem", nome: "Em triagem", etapa: "triagem" },
+  { id: "tratamento", nome: "Em tratamento", etapa: "tratamento" },
+  { id: "area", nome: "Aguardando área", etapa: "aguardando terceiro", calc: true },
+  { id: "minuta", nome: "Minuta recebida", etapa: "tratamento" },
+  { id: "manif", nome: "Aguardando manifestante", etapa: "aguardando terceiro", calc: true },
+  { id: "encerrada", nome: "Encerrada", etapa: "encerrada" },
+];
+
+const A3_NATURES = [
+  "Padrão (sem natureza)",
+  "Reclamação",
+  "Elogio",
+  "Sugestão",
+  "Solicitação",
+];
+
+const A3_PROFILES = ["Operador", "Gestor", "Administrador"];
+
+const A3_LOCKS = [
+  { id: "ANEXO_INTERNO", nome: "Anexo interno" },
+  { id: "RESPOSTA_PREENCHIDA", nome: "Resposta preenchida" },
+  { id: "APROVACAO_GESTOR", nome: "Aprovação do gestor" },
+];
+
+const A3_EVENTS: Array<{
+  st: A3StatusId;
+  ev: string;
+  para: string;
+  cond: string;
+  acao: string;
+  opcional?: boolean;
+}> = [
+  { st: "triagem", ev: "CONFIRMAR_TRIAGEM", para: "Em tratamento", cond: "Natureza, categoria e unidade", acao: "Calcular prazo pela regra mais específica" },
+  { st: "triagem", ev: "ARQUIVAR", para: "Arquivada", cond: "Motivo: spam ou duplicada", acao: "E-mail com o protocolo original" },
+  { st: "triagem", ev: "JUNTAR", para: "Arquivada", cond: "Protocolo de destino", acao: "Copiar relato e anexos como complemento", opcional: true },
+  { st: "triagem", ev: "CONVERTER_DENUNCIA", para: "(sai da Ouvidoria)", cond: "Motivo", acao: "Mover para a Comissão padrão", opcional: true },
+  { st: "tratamento", ev: "AVANCAR_FASE", para: "(mesmo status)", cond: "Transição configurada e travas cumpridas", acao: "Nenhuma" },
+  { st: "tratamento", ev: "ENCAMINHAR", para: "(recalculado)", cond: "Área, interlocutor e prazo ≤ prazo final", acao: "Abrir encaminhamento" },
+  { st: "tratamento", ev: "CONVERTER_DENUNCIA", para: "(sai da Ouvidoria)", cond: "Motivo", acao: "Mover para a Comissão padrão", opcional: true },
+  { st: "tratamento", ev: "ENCERRAR", para: "Encerrada", cond: "Resposta conclusiva · pendências da etapa", acao: "Enviar pesquisa" },
+  { st: "area", ev: "DEVOLVER_AREA", para: "(recalculado)", cond: "Parecer da área", acao: "Nenhuma" },
+  { st: "minuta", ev: "AVANCAR_FASE", para: "(mesmo status)", cond: "Transição configurada e travas cumpridas", acao: "Nenhuma" },
+  { st: "minuta", ev: "ENCERRAR", para: "Encerrada", cond: "Resposta conclusiva · pendências da etapa", acao: "Enviar pesquisa" },
+  { st: "manif", ev: "RECEBER_COMPLEMENTO", para: "(recalculado)", cond: "Complemento do manifestante", acao: "Nenhuma" },
+];
+
+const A3_ACTIONS = [
+  "Nenhuma",
+  "Calcular prazo pela regra mais específica",
+  "E-mail com o protocolo original",
+  "Copiar relato e anexos como complemento",
+  "Mover para a Comissão padrão",
+  "Abrir encaminhamento",
+  "Cancelar encaminhamentos",
+  "Enviar pesquisa",
+];
+
+function cloneA3Config(cfg: A3FlowConfig): A3FlowConfig {
+  return JSON.parse(JSON.stringify(cfg)) as A3FlowConfig;
+}
+
+function getA3StatusName(id: A3StatusId): string {
+  return A3_STATUSES.find((s) => s.id === id)?.nome ?? id;
+}
+
+function createInitialA3FlowConfig(): A3FlowConfig {
+  const fases: Record<A3PhaseStatusId, Record<string, A3PhaseConfig>> = {
+    tratamento: {},
+    minuta: {},
+  };
+  (Object.keys(A3_PHASE_CATALOG) as A3PhaseStatusId[]).forEach((st) => {
+    A3_PHASE_CATALOG[st].forEach((f) => {
+      fases[st][f] = { on: true, rot: "" };
+    });
+  });
+  fases.tratamento["Análise jurídica"].on = false;
+
+  const trans: Record<A3PhaseStatusId, A3Transition[]> = {
+    tratamento: [
+      { de: "Análise inicial", para: "Análise técnica", perfis: ["Operador", "Gestor"], travas: [] },
+      { de: "Análise inicial", para: "Redação da resposta", perfis: ["Gestor"], travas: [] },
+      { de: "Análise técnica", para: "Redação da resposta", perfis: [], travas: ["ANEXO_INTERNO"] },
+      { de: "Redação da resposta", para: "Validação do gestor", perfis: [], travas: ["RESPOSTA_PREENCHIDA"] },
+      { de: "Validação do gestor", para: "Redação da resposta", perfis: ["Gestor"], travas: [] },
+    ],
+    minuta: [
+      { de: "Revisão da minuta", para: "Validação do gestor", perfis: [], travas: ["RESPOSTA_PREENCHIDA"] },
+      { de: "Validação do gestor", para: "Revisão da minuta", perfis: ["Gestor"], travas: [] },
+    ],
+  };
+
+  const opc: Record<string, boolean> = { JUNTAR: true, CONVERTER_DENUNCIA: true };
+  const acoes: Record<string, string> = {};
+  A3_EVENTS.forEach((e) => {
+    acoes[`${e.st}:${e.ev}`] = e.acao;
+  });
+
+  return { fases, trans, opc, acoes };
+}
+
+function createInitialA3PublishedBase(cfg: A3FlowConfig): A3FlowConfig {
+  const base = cloneA3Config(cfg);
+  base.trans.tratamento = base.trans.tratamento.filter(
+    (t) => !(t.de === "Análise inicial" && t.para === "Redação da resposta")
+  );
+  if (base.trans.tratamento[2]) {
+    base.trans.tratamento[2].travas = [];
+  }
+  return base;
+}
+
+function validateA3Flow(cfg: A3FlowConfig): string[] {
+  const out: string[] = [];
+  (Object.keys(A3_PHASE_CATALOG) as A3PhaseStatusId[]).forEach((st) => {
+    const isOn = (f: string) => cfg.fases[st][f]?.on;
+    const statusLabel = getA3StatusName(st);
+
+    cfg.trans[st].forEach((t) => {
+      if (!isOn(t.de) || !isOn(t.para)) {
+        out.push(`${statusLabel}: a transição ${t.de} → ${t.para} usa uma fase desligada.`);
+      }
+    });
+
+    const visited = new Set<string>([A3_PHASE_CATALOG[st][0]]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      cfg.trans[st].forEach((t) => {
+        if (isOn(t.de) && isOn(t.para) && visited.has(t.de) && !visited.has(t.para)) {
+          visited.add(t.para);
+          changed = true;
+        }
+      });
+    }
+
+    A3_PHASE_CATALOG[st]
+      .filter((f) => isOn(f) && !visited.has(f))
+      .forEach((f) => {
+        out.push(`${statusLabel}: “${f}” está ligada, mas nenhuma transição chega nela a partir da fase inicial.`);
+      });
+  });
+  return out;
+}
+
+function diffA3Flow(a: A3FlowConfig, b: A3FlowConfig): Array<{ tipo: "Entrou" | "Saiu" | "Mudou"; txt: string }> {
+  const out: Array<{ tipo: "Entrou" | "Saiu" | "Mudou"; txt: string }> = [];
+  (Object.keys(A3_PHASE_CATALOG) as A3PhaseStatusId[]).forEach((st) => {
+    const statusLabel = getA3StatusName(st);
+    A3_PHASE_CATALOG[st].forEach((f) => {
+      const x = a.fases[st][f];
+      const y = b.fases[st][f];
+      if (x.on !== y.on) {
+        out.push({ tipo: y.on ? "Entrou" : "Saiu", txt: `${statusLabel}: fase ${f}` });
+      }
+      if (x.rot !== y.rot) {
+        out.push({ tipo: "Mudou", txt: `${statusLabel}: rótulo de ${f} → “${y.rot || f}”` });
+      }
+    });
+
+    const keyOf = (t: A3Transition) => `${t.de} → ${t.para}`;
+    const mapA = new Map(a.trans[st].map((t) => [keyOf(t), t]));
+    const mapB = new Map(b.trans[st].map((t) => [keyOf(t), t]));
+
+    mapB.forEach((t, key) => {
+      const prev = mapA.get(key);
+      if (!prev) {
+        out.push({ tipo: "Entrou", txt: `${statusLabel}: transição ${key}` });
+        return;
+      }
+      if (prev.perfis.join() !== t.perfis.join()) {
+        out.push({ tipo: "Mudou", txt: `${statusLabel}: perfis de ${key} → ${t.perfis.join(", ") || "todos"}` });
+      }
+      if (prev.travas.join() !== t.travas.join()) {
+        const lockNames = t.travas.map((id) => A3_LOCKS.find((v) => v.id === id)?.nome ?? id).join(", ");
+        out.push({ tipo: "Mudou", txt: `${statusLabel}: travas de ${key} → ${lockNames || "nenhuma"}` });
+      }
+    });
+
+    mapA.forEach((_t, key) => {
+      if (!mapB.has(key)) {
+        out.push({ tipo: "Saiu", txt: `${statusLabel}: transição ${key}` });
+      }
+    });
+  });
+
+  Object.keys(b.opc).forEach((ev) => {
+    if (a.opc[ev] !== b.opc[ev]) {
+      out.push({ tipo: "Mudou", txt: `Evento ${ev} ${b.opc[ev] ? "ligado" : "desligado"}` });
+    }
+  });
+
+  Object.keys(b.acoes).forEach((key) => {
+    if (a.acoes[key] !== b.acoes[key]) {
+      out.push({ tipo: "Mudou", txt: `Ação de ${key.replace(":", " / ")} → ${b.acoes[key]}` });
+    }
+  });
+
+  return out;
+}
+
 export function AdminScreens({
   screen,
   setScreen,
@@ -485,7 +719,77 @@ export function AdminScreens({
   ]);
   const [draggedP3Index, setDraggedP3Index] = useState<number | null>(null);
   const [dragOverP3Index, setDragOverP3Index] = useState<number | null>(null);
-  const [selectedFlowStage, setSelectedFlowStage] = useState(2);
+  const [a3FlowType, setA3FlowType] = useState<"ouv" | "den">("ouv");
+  const [a3Nature, setA3Nature] = useState<string>("Reclamação");
+  const [a3NatureConfigs, setA3NatureConfigs] = useState<string[]>(["Padrão (sem natureza)", "Reclamação"]);
+  const [a3SelectedStatus, setA3SelectedStatus] = useState<A3StatusId>("tratamento");
+  const [a3PublishedVersion, setA3PublishedVersion] = useState<number>(5);
+  const [a3DraftVersion, setA3DraftVersion] = useState<number | null>(6);
+  const [a3PublishedBase, setA3PublishedBase] = useState<A3FlowConfig>(() =>
+    createInitialA3PublishedBase(createInitialA3FlowConfig())
+  );
+  const [a3Config, setA3Config] = useState<A3FlowConfig>(() => createInitialA3FlowConfig());
+  const [a3ValidationState, setA3ValidationState] = useState<"ok" | "erro" | null>(null);
+  const [a3ShowDiff, setA3ShowDiff] = useState<boolean>(false);
+  const [a3AddPhaseOpen, setA3AddPhaseOpen] = useState<boolean>(false);
+  const [a3AddTransitionOpen, setA3AddTransitionOpen] = useState<boolean>(false);
+  const [a3NewFrom, setA3NewFrom] = useState<string>("");
+  const [a3NewTo, setA3NewTo] = useState<string>("");
+  const [a3StatusMsg, setA3StatusMsg] = useState<string>("");
+  const [inactiveUnitIds, setInactiveUnitIds] = useState<string[]>([]);
+  const [a1DeniedProrrog, setA1DeniedProrrog] = useState<string[]>([]);
+  const [a1BlockStatus, setA1BlockStatus] = useState<"pending" | "validated" | "refused">("pending");
+  const [a1ActiveBlockUndone, setA1ActiveBlockUndone] = useState(false);
+  const [entraSyncMsg, setEntraSyncMsg] = useState<string | null>(null);
+  const [a3AutoStart, setA3AutoStart] = useState<Record<string, boolean>>({
+    nacional: false,
+    diretoria: true,
+    ufs: true,
+  });
+  const [a4Templates, setA4Templates] = useState<Record<string, { subject: string; body: string }>>({
+    "Abertura do protocolo": {
+      subject: "Recebemos sua manifestação {{protocolo}}",
+      body: "Olá, {{nome}}.\n\nRecebemos sua manifestação. O número do protocolo é {{protocolo}} e o prazo de resposta é {{prazo}}.\n\nAcompanhe em {{link_acompanhamento}} com a sua chave de acesso.\n\nOuvidoria Empresa 1",
+    },
+    "Pedido de complemento": {
+      subject: "Precisamos de mais informações · {{protocolo}}",
+      body: "Olá, {{nome}}.\n\nA Ouvidoria solicitou um complemento para a manifestação {{protocolo}}. Responda até {{prazo}} em {{link_acompanhamento}}.\n\nOuvidoria Empresa 1",
+    },
+    "Resposta final e pesquisa": {
+      subject: "Resposta da sua manifestação {{protocolo}}",
+      body: "Olá, {{nome}}.\n\nSua manifestação {{protocolo}} foi respondida. Acesse {{link_acompanhamento}} para ler a resposta e avaliar o atendimento.\n\nOuvidoria Empresa 1",
+    },
+  });
+  const [a5Mfa, setA5Mfa] = useState<Record<string, boolean>>({
+    "Administrador e administrador técnico": true,
+    "Comissão de Ética e investigadores": true,
+    Auditor: true,
+    Gestor: true,
+    Operador: true,
+    "Interlocutor e temporário (configurável)": false,
+  });
+  // Referência e controle do pop-up flutuante de aviso da aba "Construtor de formulário" (apenas back-end)
+  const formBuilderPopupRef = useRef<HTMLDialogElement | null>(null);
+  const [formBuilderPopupMinimized, setFormBuilderPopupMinimized] = useState(false);
+
+  useEffect(() => {
+    const dialog = formBuilderPopupRef.current;
+    const isFormBuilderActive = screen === "A2" && a2Tab === "c";
+
+    if (!isFormBuilderActive || formBuilderPopupMinimized) {
+      if (dialog?.open) {
+        dialog.close();
+      }
+      if (!isFormBuilderActive) {
+        setFormBuilderPopupMinimized(false);
+      }
+      return;
+    }
+
+    if (dialog && !dialog.open) {
+      dialog.show();
+    }
+  }, [screen, a2Tab, formBuilderPopupMinimized]);
 
   if (screen === "A1") {
     const perms = ["Ver", "Criar", "Editar", "Encaminhar", "Exportar", "Configurar"];
@@ -508,14 +812,28 @@ export function AdminScreens({
             <h1>Organização e filas</h1>
           </div>
           <div className="button-row">
-            <button className="button secondary compact adm-icon-btn" onClick={() => setScreen("A5")}>
+            <button
+              type="button"
+              className="button secondary compact adm-icon-btn"
+              disabled
+              aria-disabled="true"
+              title="Tela desativada"
+              onClick={() => setScreen("A5")}
+            >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 <path d="m9 12 2 2 4-4" />
               </svg>
               Regras de conflito de interesse
             </button>
-            <button className="button secondary compact adm-icon-btn" onClick={() => setScreen("G1")}>
+            <button
+              type="button"
+              className="button secondary compact adm-icon-btn"
+              disabled
+              aria-disabled="true"
+              title="Tela desativada"
+              onClick={() => setScreen("G1")}
+            >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
@@ -527,7 +845,7 @@ export function AdminScreens({
 
         <div className="adm-underline-tabs">
           {[
-            ["f", "Filas (3)"],
+            ["f", "Filas"],
             ["e", "Estrutura"],
             ["u", "Usuários"],
             ["p", "Permissões de perfis"],
@@ -577,15 +895,25 @@ export function AdminScreens({
                       Área financeira aguarda retorno do banco sobre o estorno.
                     </p>
                     <div className="adm-queue-foot">
-                      <div className="button-row">
-                        <button
-                          className="button primary compact"
-                          onClick={() => setModal("prorrogarAdm")}
-                        >
-                          Prorrogar
-                        </button>
-                        <button className="button secondary compact">Negar</button>
-                      </div>
+                      {a1DeniedProrrog.includes("2026-000098") ? (
+                        <span className="int-badge red">Negado</span>
+                      ) : (
+                        <div className="button-row">
+                          <button
+                            className="button primary compact"
+                            onClick={() => setModal("prorrogarAdm")}
+                          >
+                            Prorrogar
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => setA1DeniedProrrog((prev) => [...prev, "2026-000098"])}
+                          >
+                            Negar
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </article>
 
@@ -604,15 +932,42 @@ export function AdminScreens({
                       Aguardando a conciliação bancária do pagamento.
                     </p>
                     <div className="adm-queue-foot">
-                      <div className="button-row">
-                        <button
-                          className="button primary compact"
-                          onClick={() => setModal("prorrogarAdm")}
-                        >
-                          Prorrogar
-                        </button>
-                        <button className="button secondary compact">Negar</button>
+                      {a1DeniedProrrog.includes("2026-000123") ? (
+                        <span className="int-badge red">Negado</span>
+                      ) : (
+                        <div className="button-row">
+                          <button
+                            className="button primary compact"
+                            onClick={() => setModal("prorrogarAdm")}
+                          >
+                            Prorrogar
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => setA1DeniedProrrog((prev) => [...prev, "2026-000123"])}
+                          >
+                            Negar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+
+                  <article className="adm-queue-item">
+                    <div className="adm-queue-top">
+                      <div className="adm-queue-title">
+                        <span className="protocol-number">2026-000071</span>
+                        <span className="adm-queue-dates">—</span>
                       </div>
+                      <span className="adm-delta-pill">Resposta conclusiva</span>
+                    </div>
+                    <div className="adm-queue-author">
+                      Pedido por <b>Diego Martins</b> · Operador
+                    </div>
+                    <p className="adm-queue-desc">Segundo pedido na mesma etapa.</p>
+                    <div className="adm-queue-foot">
+                      <span className="int-badge red">Recusado: limite de 1 por etapa (RN-14)</span>
                     </div>
                   </article>
                 </div>
@@ -620,7 +975,7 @@ export function AdminScreens({
 
               <section className="int-card adm-queue-panel">
                 <div className="int-toolbar">
-                  <h3 style={{ margin: 0 }}>Pedidos de bloqueio de usuário (1 pendente)</h3>
+                  <h3 style={{ margin: 0 }}>Pedidos de bloqueio de usuário</h3>
                   <span className="int-badge yellow">Impedimento</span>
                 </div>
 
@@ -640,10 +995,66 @@ export function AdminScreens({
                       Atendente citado no relato como responsável pela informação incorreta.
                     </p>
                     <div className="adm-queue-foot">
-                      <div className="button-row">
-                        <button className="button primary compact">Validar</button>
-                        <button className="button secondary compact">Recusar</button>
+                      {a1BlockStatus === "pending" ? (
+                        <div className="button-row">
+                          <button
+                            type="button"
+                            className="button primary compact"
+                            onClick={() => setA1BlockStatus("validated")}
+                          >
+                            Validar
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => setA1BlockStatus("refused")}
+                          >
+                            Recusar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="button-row">
+                          <span className={`int-badge ${a1BlockStatus === "validated" ? "green" : "red"}`}>
+                            {a1BlockStatus === "validated" ? "Validado" : "Recusado"}
+                          </span>
+                          {a1BlockStatus === "validated" && (
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => setA1BlockStatus("pending")}
+                            >
+                              Desfazer
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </article>
+
+                  <article className="adm-queue-item">
+                    <div className="adm-queue-top">
+                      <div className="adm-queue-title">
+                        <span className="protocol-number">2026-000057</span>
+                        <span className="adm-queue-dates">Carlos Eduardo Pinto</span>
                       </div>
+                      <span className="adm-delta-pill">Bloqueio ativo</span>
+                    </div>
+                    <p className="adm-queue-desc">Usuário é parte da reclamação (RN-41).</p>
+                    <div className="adm-queue-foot">
+                      {a1ActiveBlockUndone ? (
+                        <span className="int-badge">Bloqueio desfeito</span>
+                      ) : (
+                        <div className="button-row">
+                          <span className="int-badge green">Validado em 30/10</span>
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => setA1ActiveBlockUndone(true)}
+                          >
+                            Desfazer
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </article>
                 </div>
@@ -758,13 +1169,9 @@ export function AdminScreens({
 
           const handleDeleteUnit = () => {
             if (!deleteUnitTarget) return;
-            const remaining = orgUnits.filter(
-              (u) => !isDescendant(u.id, deleteUnitTarget.id)
+            setInactiveUnitIds((prev) =>
+              prev.includes(deleteUnitTarget.id) ? prev : [...prev, deleteUnitTarget.id],
             );
-            setOrgUnits(remaining);
-            if (remaining.length > 0) {
-              setSelectedUnitId(remaining[0].id);
-            }
             setDeleteUnitTarget(null);
           };
 
@@ -1089,7 +1496,7 @@ export function AdminScreens({
                 >
                   <div className="int-modal" onClick={(e) => e.stopPropagation()}>
                     <div className="int-modal-head">
-                      <h3>Excluir {deleteUnitTarget.parentId ? "subunidade" : "unidade"}</h3>
+                      <h3>Inativar {deleteUnitTarget.parentId ? "subunidade" : "unidade"} (RN-29)</h3>
                       <button
                         type="button"
                         className="int-modal-close"
@@ -1101,9 +1508,8 @@ export function AdminScreens({
                     </div>
                     <div className="int-modal-body">
                       <p style={{ margin: 0, fontSize: "14px", color: "#334155" }}>
-                        Tem certeza que deseja excluir <b>{deleteUnitTarget.name}</b>?
-                        {orgUnits.some((u) => u.parentId === deleteUnitTarget.id) &&
-                          " As subunidades vinculadas a ela também serão removidas."}
+                        Unidades com usuários ou registros não são apagadas definitivamente, apenas
+                        inativadas logicamente. Deseja inativar <b>{deleteUnitTarget.name}</b>?
                       </p>
                     </div>
                     <div className="int-modal-foot">
@@ -1119,7 +1525,7 @@ export function AdminScreens({
                         className="button red compact"
                         onClick={handleDeleteUnit}
                       >
-                        Excluir
+                        Inativar (lógico)
                       </button>
                     </div>
                   </div>
@@ -1148,7 +1554,15 @@ export function AdminScreens({
                   style={{ maxWidth: "320px" }}
                 />
                 <div className="button-row">
-                  <button className="button secondary compact">Sincronizar com Entra ID</button>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() =>
+                      setEntraSyncMsg("Sincronização com Microsoft Entra ID concluída (0 pendências).")
+                    }
+                  >
+                    Sincronizar com Entra ID
+                  </button>
                   <button
                     type="button"
                     className="button primary compact"
@@ -1293,6 +1707,9 @@ export function AdminScreens({
                               <option>Interlocutor</option>
                               <option>Comissão de Ética</option>
                               <option>Investigador</option>
+                              <option>Administrador</option>
+                              <option>Administrador técnico</option>
+                              <option>Auditor</option>
                             </select>
                           </label>
                           <label>
@@ -1633,11 +2050,15 @@ export function AdminScreens({
                         type="button"
                         className="button red compact"
                         onClick={() => {
-                          setTempUsers((prev) => prev.filter((u) => u.id !== revokeUser.id));
+                          setTempUsers((prev) =>
+                            prev.map((u) =>
+                              u.id === revokeUser.id ? { ...u, validUntil: "Desativado (lógico)" } : u,
+                            ),
+                          );
                           setRevokeTargetId(null);
                         }}
                       >
-                        Revogar
+                        Desativar acesso
                       </button>
                     </div>
                   </div>
@@ -1793,10 +2214,18 @@ export function AdminScreens({
               onClick={() => setA2Tab(k as typeof a2Tab)}
             >
               {l}
+              {/* Sinalização visual de que o Construtor de formulário ficará apenas no back-end */}
+              {k === "c" && <span className="adm-backend-tag">Back-end</span>}
             </button>
           ))}
         </div>
 
+        {/* ========================================================================
+            AVISO / SINALIZAÇÃO: CONSTRUTOR DE FORMULÁRIO (APENAS BACK-END)
+            Esta tela permanece comentada e desativada visualmente no front-end
+            (acinzentada e sem interação) porque o Construtor de formulário ficará
+            disponível exclusivamente no back-end.
+            ======================================================================== */}
         {a2Tab === "c" && (() => {
           const activeCount = formFields.filter((f) => f.active).length;
           const inactiveCount = formFields.length - activeCount;
@@ -1856,7 +2285,52 @@ export function AdminScreens({
           };
 
           return (
-            <div className="adm-gforms-container">
+            <div className="adm-gforms-backend-shell">
+              {/* Pop-up flutuante fixo no canto informando que o Construtor de formulário estará disponível apenas no back-end */}
+              <dialog
+                ref={formBuilderPopupRef}
+                className="adm-backend-floating-dialog"
+                aria-labelledby="adm-form-builder-backend-title"
+                onClose={() => setFormBuilderPopupMinimized(true)}
+              >
+                <div className="adm-backend-floating-head">
+                  <div className="adm-backend-floating-title-wrap">
+                    <span className="material-symbols-outlined adm-backend-floating-icon" aria-hidden="true">
+                      dns
+                    </span>
+                    <h2 id="adm-form-builder-backend-title">Disponível apenas no back-end</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="adm-backend-floating-close"
+                    aria-label="Minimizar aviso"
+                    title="Minimizar"
+                    onClick={() => setFormBuilderPopupMinimized(true)}
+                  >
+                    −
+                  </button>
+                </div>
+                <p className="adm-backend-floating-body">
+                  A página <strong>Construtor de formulário</strong> está destacada como desativada
+                  no front-end e estará disponível apenas no <strong>back-end</strong>.
+                </p>
+              </dialog>
+
+              {formBuilderPopupMinimized && (
+                <button
+                  type="button"
+                  className="adm-backend-floating-pill"
+                  onClick={() => setFormBuilderPopupMinimized(false)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    dns
+                  </span>
+                  <span>Disponível apenas no back-end</span>
+                </button>
+              )}
+
+              {/* Conteúdo do Construtor de formulário mantido colorido, com contraste e destaque visual */}
+              <div className="adm-gforms-container adm-gforms-backend-disabled" aria-disabled="true" inert>
               <div className="adm-gforms-docs-bar">
                 <div className="adm-gforms-subtabs">
                   {[
@@ -2437,6 +2911,7 @@ export function AdminScreens({
                   </section>
                 </div>
               )}
+              </div>
             </div>
           );
         })()}
@@ -3021,14 +3496,50 @@ export function AdminScreens({
   }
 
   if (screen === "A3") {
-    const stages = [
-      ["Em triagem", "fase: triagem"],
-      ["Em tratamento", "fase: tratamento"],
-      ["Aguardando área", "fase: aguardando terceiro"],
-      ["Minuta recebida", "fase: tratamento"],
-      ["Aguardando manifestante", "fase: aguardando terceiro"],
-      ["Encerrada", "fase: encerrada"],
-    ];
+    const isOuv = a3FlowType === "ouv";
+    const hasNatureConfig = a3NatureConfigs.includes(a3Nature);
+    const showEditor = isOuv && hasNatureConfig;
+    const nextOrDraftVersion = a3DraftVersion ?? a3PublishedVersion + 1;
+
+    const updateA3Config = (mutator: (draft: A3FlowConfig) => void) => {
+      setA3Config((prev) => {
+        const next = cloneA3Config(prev);
+        mutator(next);
+        return next;
+      });
+      if (a3DraftVersion === null) {
+        setA3DraftVersion(a3PublishedVersion + 1);
+      }
+      setA3ValidationState(null);
+      setA3StatusMsg("");
+    };
+
+    const selectedStatusObj = A3_STATUSES.find((s) => s.id === a3SelectedStatus) ?? A3_STATUSES[0];
+    const isPhaseStatus = a3SelectedStatus === "tratamento" || a3SelectedStatus === "minuta";
+    const phaseStatusId: A3PhaseStatusId | null = isPhaseStatus ? a3SelectedStatus : null;
+    const phaseCatalog = phaseStatusId ? A3_PHASE_CATALOG[phaseStatusId] : [];
+    const enabledPhases = phaseStatusId
+      ? phaseCatalog.filter((f) => a3Config.fases[phaseStatusId][f]?.on)
+      : [];
+    const disabledPhases = phaseStatusId
+      ? phaseCatalog.filter((f) => !a3Config.fases[phaseStatusId][f]?.on)
+      : [];
+    const transitions = phaseStatusId ? a3Config.trans[phaseStatusId] : [];
+    const statusEvents = A3_EVENTS.filter((e) => e.st === a3SelectedStatus);
+
+    const validationErrors = validateA3Flow(a3Config);
+    const diffs = diffA3Flow(a3PublishedBase, a3Config);
+
+    const duplicateTransition =
+      !!phaseStatusId &&
+      transitions.some((t) => t.de === a3NewFrom && t.para === a3NewTo);
+    const invalidNewTransition =
+      !a3NewFrom || !a3NewTo || a3NewFrom === a3NewTo || duplicateTransition;
+    const newTransitionHint = duplicateTransition
+      ? "Essa transição já existe."
+      : a3NewFrom && a3NewFrom === a3NewTo
+        ? "Escolha fases diferentes."
+        : "";
 
     return (
       <div className="int-page">
@@ -3037,28 +3548,12 @@ export function AdminScreens({
             <h1>Fluxos e prazos</h1>
           </div>
           <div className="button-row" style={{ alignItems: "center" }}>
-            {formValidated && (
-              <span className="int-badge green">Formulário validado</span>
-            )}
             <button
               type="button"
               className="button secondary compact adm-icon-btn"
-              onClick={() => setFormValidated(true)}
-            >
-              <span className="material-symbols-outlined">fact_check</span>
-              Validar
-            </button>
-            <button
-              type="button"
-              className="button primary compact adm-icon-btn"
-              onClick={() => setModal("publicarForm")}
-            >
-              <span className="material-symbols-outlined">publish</span>
-              Publicar versão 8
-            </button>
-            <button
-              type="button"
-              className="button secondary compact adm-icon-btn"
+              disabled
+              aria-disabled="true"
+              title="Tela desativada"
               onClick={() => setScreen("G1")}
             >
               <span className="material-symbols-outlined">history</span>
@@ -3086,77 +3581,587 @@ export function AdminScreens({
         </div>
 
         {a3Tab === "f" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div className="int-toolbar">
-              <label style={{ minWidth: "260px" }}>
-                Fluxo
-                <select defaultValue="Manifestação de Ouvidoria">
-                  <option>Manifestação de Ouvidoria</option>
-                  <option>Denúncia</option>
-                </select>
-              </label>
-              <div className="button-row" style={{ alignItems: "center" }}>
-                <span className="int-badge green">Publicada: versão 5</span>
-                <span className="int-badge">Rascunho: versão 6</span>
-                <button className="button secondary compact">+ Etapa</button>
-                <button className="button secondary compact">Validar</button>
-                <button className="button primary compact" onClick={() => setModal("pubFluxo")}>
-                  Publicar versão 6
-                </button>
+          <div className="a3-flow-shell">
+            <div className="int-toolbar a3-flow-toolbar">
+              <div className="a3-flow-selects">
+                <label className="a3-flow-field">
+                  Fluxo
+                  <select
+                    value={a3FlowType}
+                    onChange={(e) => {
+                      setA3FlowType(e.target.value as "ouv" | "den");
+                      setA3StatusMsg("");
+                    }}
+                  >
+                    <option value="ouv">Manifestação de Ouvidoria</option>
+                    <option value="den">Denúncia</option>
+                  </select>
+                </label>
+                {isOuv && (
+                  <label className="a3-flow-field">
+                    <span className="a3-flow-label-row">
+                      Natureza
+                      <span className="int-badge green">novo</span>
+                    </span>
+                    <select
+                      value={a3Nature}
+                      onChange={(e) => {
+                        setA3Nature(e.target.value);
+                        setA3StatusMsg("");
+                        setA3AddPhaseOpen(false);
+                        setA3AddTransitionOpen(false);
+                      }}
+                    >
+                      {A3_NATURES.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
-            </div>
 
-            <div className="adm-flow-row">
-              {stages.map(([t, d], idx) => (
-                <div className="adm-flow-step-wrap" key={t}>
-                  {idx > 0 && <span className="adm-flow-arrow">→</span>}
+              {showEditor && (
+                <div className="button-row" style={{ alignItems: "center" }}>
+                  <span className="int-badge green">Publicada: versão {a3PublishedVersion}</span>
+                  {a3DraftVersion !== null ? (
+                    <span className="int-badge">Rascunho: versão {a3DraftVersion}</span>
+                  ) : (
+                    <span className="int-badge">Sem rascunho</span>
+                  )}
                   <button
                     type="button"
-                    className={selectedFlowStage === idx ? "adm-flow-step active" : "adm-flow-step"}
-                    onClick={() => setSelectedFlowStage(idx)}
+                    className={`button secondary compact ${a3ShowDiff ? "a3-btn-pressed" : ""}`}
+                    aria-pressed={a3ShowDiff}
+                    onClick={() => setA3ShowDiff((v) => !v)}
                   >
-                    <b>{t}</b>
-                    <span>{d}</span>
+                    Ver diferença
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    disabled={a3DraftVersion === null}
+                    onClick={() => {
+                      setA3ValidationState(validationErrors.length ? "erro" : "ok");
+                      setA3StatusMsg("");
+                    }}
+                  >
+                    Validar
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    disabled={a3DraftVersion === null}
+                    onClick={() => {
+                      if (a3DraftVersion === null) return;
+                      if (validationErrors.length) {
+                        setA3ValidationState("erro");
+                        setA3StatusMsg("");
+                        return;
+                      }
+                      const publishedVer = a3DraftVersion;
+                      setA3PublishedBase(cloneA3Config(a3Config));
+                      setA3PublishedVersion(publishedVer);
+                      setA3DraftVersion(null);
+                      setA3ValidationState(null);
+                      setA3ShowDiff(false);
+                      setA3StatusMsg(
+                        `Versão ${publishedVer} publicada para ${a3Nature}. Os casos novos seguem esta versão; os abertos continuam na versão em que nasceram.`
+                      );
+                    }}
+                  >
+                    Publicar versão {nextOrDraftVersion}
                   </button>
                 </div>
-              ))}
+              )}
             </div>
 
-            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              <h3 style={{ margin: 0 }}>Transições</h3>
-              <div className="int-table-wrap">
-                <table className="int-table">
-                  <thead>
-                    <tr>
-                      <th>DE</th>
-                      <th>PARA</th>
-                      <th>EVENTO</th>
-                      <th>CONDIÇÕES</th>
-                      <th>AÇÕES</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      ["Em triagem", "Em tratamento", "CONFIRMAR_TRIAGEM", "Natureza, categoria e unidade", "Calcular prazo pela regra mais específica"],
-                      ["Em triagem", "Arquivada", "ARQUIVAR", "Motivo: spam ou duplicada", "Duplicada: e-mail com o protocolo original"],
-                      ["Em triagem", "Arquivada", "JUNTAR", "Protocolo de destino", "Copiar relato e anexos como complemento"],
-                      ["Triagem ou tratamento", "(sai da Ouvidoria)", "CONVERTER_DENUNCIA", "Motivo", "Mover para a Comissão padrão · cancelar encaminhamentos"],
-                      ["Tratamento", "(recalculado)", "ENCAMINHAR", "Área, interlocutor e prazo ≤ prazo final", "Modelo “Encaminhamento” · abrir encaminhamento"],
-                      ["Tratamento", "Encerrada", "ENCERRAR", "Resposta conclusiva · pendências da etapa", "Cancelar encaminhamentos · enviar pesquisa"],
-                    ].map((r) => (
-                      <tr key={r[2]}>
-                        <td>{r[0]}</td>
-                        <td>{r[1]}</td>
-                        <td className="protocol-number">{r[2]}</td>
-                        <td>{r[3]}</td>
-                        <td>{r[4]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <TablePagination />
+            {a3StatusMsg && (
+              <div role="status" className="a3-banner-ok">
+                {a3StatusMsg}
               </div>
-            </section>
+            )}
+
+            {!isOuv && (
+              <section className="int-card a3-banner-info-card">
+                <h3 style={{ margin: 0 }}>Fluxo da denúncia: só leitura</h3>
+                <p style={{ margin: 0, fontSize: "14px", color: "#334155" }}>
+                  A denúncia usa a configuração padrão do motor. A escolha da Comissão por natureza e nível fica na aba Fluxograma de denúncias (fatia 29).
+                </p>
+              </section>
+            )}
+
+            {isOuv && !hasNatureConfig && (
+              <section className="int-card a3-banner-warn-card">
+                <div>
+                  <h3 style={{ margin: 0 }}>{a3Nature} usa a configuração Padrão</h3>
+                  <p style={{ margin: "4px 0 0", fontSize: "14px", color: "#78350f" }}>
+                    Esta natureza ainda não tem configuração própria. Os casos novos seguem as fases da Padrão.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="button primary compact"
+                  onClick={() => {
+                    setA3NatureConfigs((prev) => (prev.includes(a3Nature) ? prev : [...prev, a3Nature]));
+                    if (a3DraftVersion === null) setA3DraftVersion(a3PublishedVersion + 1);
+                    setA3StatusMsg(`Rascunho criado para ${a3Nature} a partir da Padrão.`);
+                  }}
+                >
+                  Criar configuração própria
+                </button>
+              </section>
+            )}
+
+            {showEditor && (
+              <div className="a3-editor-layout">
+                <div className="adm-flow-row a3-flow-steps" role="list" aria-label="Status do fluxo">
+                  {A3_STATUSES.map((s, idx) => {
+                    const cat =
+                      s.id === "tratamento" || s.id === "minuta" ? A3_PHASE_CATALOG[s.id] : null;
+                    const infoText = s.calc
+                      ? "calculado"
+                      : cat
+                        ? `${cat.filter((f) => a3Config.fases[s.id as A3PhaseStatusId][f]?.on).length} de ${cat.length} fases`
+                        : "sem fases";
+                    const isSelected = a3SelectedStatus === s.id;
+                    return (
+                      <div className="adm-flow-step-wrap" key={s.id} role="listitem">
+                        {idx > 0 && <span className="adm-flow-arrow" aria-hidden="true">↓</span>}
+                        <button
+                          type="button"
+                          className={isSelected ? "adm-flow-step active" : "adm-flow-step"}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setA3SelectedStatus(s.id);
+                            setA3AddPhaseOpen(false);
+                            setA3AddTransitionOpen(false);
+                            setA3NewFrom("");
+                            setA3NewTo("");
+                          }}
+                        >
+                          <b>{s.nome}</b>
+                          <span>etapa: {s.etapa} · {infoText}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="a3-editor-main">
+                {phaseStatusId && (
+                  <div className="a3-split-grid">
+                    <section className="int-card a3-card" aria-label="Fases do status">
+                      <div className="a3-card-head">
+                        <div>
+                          <h3 style={{ margin: 0 }}>Fases em {selectedStatusObj.nome}</h3>
+                          <p className="a3-muted">
+                            Catálogo fixo no código. Ligue as que esta natureza usa.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          disabled={disabledPhases.length === 0}
+                          onClick={() => setA3AddPhaseOpen((v) => !v)}
+                        >
+                          + Fase
+                        </button>
+                      </div>
+
+                      {a3AddPhaseOpen && disabledPhases.length > 0 && (
+                        <div className="a3-inline-drawer">
+                          <span className="a3-muted">Ligar uma fase do catálogo:</span>
+                          <div className="a3-chip-group">
+                            {disabledPhases.map((f) => (
+                              <button
+                                key={f}
+                                type="button"
+                                className="a3-chip"
+                                onClick={() => {
+                                  updateA3Config((draft) => {
+                                    draft.fases[phaseStatusId][f].on = true;
+                                  });
+                                  setA3AddPhaseOpen(false);
+                                }}
+                              >
+                                {f}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="a3-phase-list">
+                        {phaseCatalog.map((f, i) => {
+                          const ph = a3Config.fases[phaseStatusId][f];
+                          const isInitial = i === 0;
+                          return (
+                            <div className="a3-phase-row" key={f}>
+                              <button
+                                type="button"
+                                className={`a3-switch ${ph.on ? "on" : ""}`}
+                                disabled={isInitial}
+                                aria-pressed={ph.on}
+                                aria-label={`${ph.on ? "Desligar" : "Ligar"} ${f}`}
+                                onClick={() =>
+                                  updateA3Config((draft) => {
+                                    draft.fases[phaseStatusId][f].on = !ph.on;
+                                  })
+                                }
+                              >
+                                <span className="a3-switch-dot" />
+                                {ph.on ? "Ligada" : "Desligada"}
+                              </button>
+                              <div className="a3-phase-meta">
+                                <strong>{f}</strong>
+                                {isInitial && <span className="a3-muted">fase inicial do status</span>}
+                              </div>
+                              <input
+                                type="text"
+                                className="a3-phase-input"
+                                value={ph.rot}
+                                placeholder="Rótulo na tela"
+                                aria-label={`Rótulo de ${f}`}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  updateA3Config((draft) => {
+                                    draft.fases[phaseStatusId][f].rot = val;
+                                  });
+                                }}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <section className="int-card a3-card" aria-label="Transições entre fases">
+                      <div className="a3-card-head">
+                        <div>
+                          <h3 style={{ margin: 0 }}>
+                            Transições entre fases{" "}
+                            <span className="a3-mono-inline">AVANCAR_FASE</span>
+                          </h3>
+                          <p className="a3-muted">
+                            Pode pular e voltar. Sem perfil marcado, Operador, Gestor e Administrador podem fazer.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => {
+                            setA3AddTransitionOpen((v) => !v);
+                            setA3NewFrom("");
+                            setA3NewTo("");
+                          }}
+                        >
+                          + Transição
+                        </button>
+                      </div>
+
+                      {a3AddTransitionOpen && (
+                        <div className="a3-inline-drawer">
+                          <div className="a3-drawer-line">
+                            <span className="a3-drawer-label">De</span>
+                            <div className="a3-chip-group">
+                              {enabledPhases.map((f) => (
+                                <button
+                                  key={f}
+                                  type="button"
+                                  className={`a3-chip ${a3NewFrom === f ? "on" : ""}`}
+                                  aria-pressed={a3NewFrom === f}
+                                  onClick={() => setA3NewFrom(f)}
+                                >
+                                  {f}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="a3-drawer-line">
+                            <span className="a3-drawer-label">Para</span>
+                            <div className="a3-chip-group">
+                              {enabledPhases.map((f) => (
+                                <button
+                                  key={f}
+                                  type="button"
+                                  className={`a3-chip ${a3NewTo === f ? "on" : ""}`}
+                                  aria-pressed={a3NewTo === f}
+                                  onClick={() => setA3NewTo(f)}
+                                >
+                                  {f}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="a3-drawer-actions">
+                            <button
+                              type="button"
+                              className="button primary compact"
+                              disabled={invalidNewTransition}
+                              onClick={() => {
+                                if (invalidNewTransition) return;
+                                const de = a3NewFrom;
+                                const para = a3NewTo;
+                                updateA3Config((draft) => {
+                                  draft.trans[phaseStatusId].push({
+                                    de,
+                                    para,
+                                    perfis: [],
+                                    travas: [],
+                                  });
+                                });
+                                setA3AddTransitionOpen(false);
+                                setA3NewFrom("");
+                                setA3NewTo("");
+                              }}
+                            >
+                              Adicionar transição
+                            </button>
+                            {newTransitionHint && <span className="a3-muted">{newTransitionHint}</span>}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="a3-scroll-x">
+                        <div className="a3-trans-table">
+                          <div className="a3-trans-row head">
+                            <span>De → Para</span>
+                            <span>Perfis</span>
+                            <span>Travas (RN-18)</span>
+                            <span />
+                          </div>
+                          {transitions.map((t, i) => {
+                            const idxFrom = phaseCatalog.indexOf(t.de);
+                            const idxTo = phaseCatalog.indexOf(t.para);
+                            const skipsPhase = idxTo - idxFrom > 1;
+                            const goesBack = idxTo < idxFrom;
+                            const usesDisabled =
+                              !a3Config.fases[phaseStatusId][t.de]?.on ||
+                              !a3Config.fases[phaseStatusId][t.para]?.on;
+                            return (
+                              <div className="a3-trans-row" key={`${t.de}-${t.para}-${i}`}>
+                                <div className="a3-trans-route">
+                                  <strong>
+                                    {t.de} → {t.para}
+                                  </strong>
+                                  <div className="a3-tag-row">
+                                    {skipsPhase && <span className="a3-tag mod">pula fase</span>}
+                                    {goesBack && <span className="a3-tag mod">volta</span>}
+                                    {usesDisabled && <span className="a3-tag out">fase desligada</span>}
+                                  </div>
+                                </div>
+
+                                <div className="a3-chip-group">
+                                  {A3_PROFILES.map((p) => {
+                                    const active = t.perfis.includes(p);
+                                    return (
+                                      <button
+                                        key={p}
+                                        type="button"
+                                        className={`a3-chip ${active ? "on" : ""}`}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          updateA3Config((draft) => {
+                                            const item = draft.trans[phaseStatusId][i];
+                                            item.perfis = A3_PROFILES.filter((x) =>
+                                              x === p ? !active : item.perfis.includes(x)
+                                            );
+                                          })
+                                        }
+                                      >
+                                        {p}
+                                      </button>
+                                    );
+                                  })}
+                                  {t.perfis.length === 0 && <span className="a3-muted">todos</span>}
+                                </div>
+
+                                <div className="a3-chip-group">
+                                  {A3_LOCKS.map((v) => {
+                                    const active = t.travas.includes(v.id);
+                                    return (
+                                      <button
+                                        key={v.id}
+                                        type="button"
+                                        className={`a3-chip trv ${active ? "on" : ""}`}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          updateA3Config((draft) => {
+                                            const item = draft.trans[phaseStatusId][i];
+                                            item.travas = A3_LOCKS.map((x) => x.id).filter((x) =>
+                                              x === v.id ? !active : item.travas.includes(x)
+                                            );
+                                          })
+                                        }
+                                      >
+                                        {v.nome}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="a3-icon-btn"
+                                  aria-label={`Remover transição ${t.de} → ${t.para}`}
+                                  title="Remover transição"
+                                  onClick={() =>
+                                    updateA3Config((draft) => {
+                                      draft.trans[phaseStatusId].splice(i, 1);
+                                    })
+                                  }
+                                >
+                                  <span className="material-symbols-outlined" style={{ fontSize: "18px" }}>
+                                    delete
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {selectedStatusObj.calc && (
+                  <div className="int-card a3-note-card">
+                    {selectedStatusObj.nome} é calculado pelo sistema (RN-17) e não tem fases para configurar. Os eventos abaixo são fixos.
+                  </div>
+                )}
+
+                {!phaseStatusId && !selectedStatusObj.calc && (
+                  <div className="int-card a3-note-card">
+                    {selectedStatusObj.nome} não tem fases no catálogo. Só os eventos abaixo, que são fixos; os opcionais podem ser desligados.
+                  </div>
+                )}
+
+                <section className="int-card a3-card" aria-label="Eventos fixos do status">
+                  <div>
+                    <div className="a3-card-title-row">
+                      <h3 style={{ margin: 0 }}>Eventos de {selectedStatusObj.nome}</h3>
+                      <span className="int-badge">fixos no código</span>
+                    </div>
+                    <p className="a3-muted">
+                      Status, eventos e condições não mudam. Aqui se escolhe a ação automática de uma lista fixa e se desliga um evento opcional.
+                    </p>
+                  </div>
+
+                  {statusEvents.length > 0 ? (
+                    <div className="a3-scroll-x">
+                      <div className="a3-events-table">
+                        <div className="a3-ev-row head">
+                          <span>Evento</span>
+                          <span>Para</span>
+                          <span>Condição</span>
+                          <span>Ação automática</span>
+                          <span>Situação</span>
+                        </div>
+                        {statusEvents.map((e) => {
+                          const key = `${e.st}:${e.ev}`;
+                          const isOn = !e.opcional || !!a3Config.opc[e.ev];
+                          return (
+                            <div className={`a3-ev-row ${isOn ? "" : "off"}`} key={key}>
+                              <span className="protocol-number">{e.ev}</span>
+                              <span>{e.para}</span>
+                              <span>{e.cond}</span>
+                              <select
+                                value={a3Config.acoes[key]}
+                                aria-label={`Ação automática de ${e.ev}`}
+                                disabled={!isOn}
+                                onChange={(ev) => {
+                                  const val = ev.target.value;
+                                  updateA3Config((draft) => {
+                                    draft.acoes[key] = val;
+                                  });
+                                }}
+                              >
+                                {A3_ACTIONS.map((act) => (
+                                  <option key={act} value={act}>
+                                    {act}
+                                  </option>
+                                ))}
+                              </select>
+                              <div>
+                                {e.opcional ? (
+                                  <button
+                                    type="button"
+                                    className={`a3-switch ${isOn ? "on" : ""}`}
+                                    aria-pressed={isOn}
+                                    onClick={() =>
+                                      updateA3Config((draft) => {
+                                        draft.opc[e.ev] = !isOn;
+                                      })
+                                    }
+                                  >
+                                    <span className="a3-switch-dot" />
+                                    {isOn ? "Ligado" : "Desligado"}
+                                  </button>
+                                ) : (
+                                  <span className="a3-muted">obrigatório</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="a3-muted">Status final, sem eventos de saída.</p>
+                  )}
+                </section>
+                </div>
+              </div>
+            )}
+
+            {a3ValidationState === "ok" && (
+              <div role="status" className="int-card a3-validation-ok">
+                <b>Rascunho válido.</b> Pode publicar a versão {nextOrDraftVersion}.
+              </div>
+            )}
+
+            {a3ValidationState === "erro" && (
+              <div role="alert" className="int-card a3-validation-err">
+                <h3 style={{ margin: 0, color: "var(--red)" }}>
+                  Não dá para publicar: {validationErrors.length === 1 ? "1 erro" : `${validationErrors.length} erros`}
+                </h3>
+                <ul className="a3-err-list">
+                  {validationErrors.map((err) => (
+                    <li key={err}>{err}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {showEditor && a3ShowDiff && (
+              <section className="int-card a3-card" aria-label="Diferença entre versões">
+                <h3 style={{ margin: 0 }}>
+                  Diferença: versão {a3PublishedVersion} → {nextOrDraftVersion}
+                </h3>
+                {diffs.length > 0 ? (
+                  <div className="a3-diff-list">
+                    {diffs.map((d, idx) => (
+                      <div className="a3-diff-item" key={idx}>
+                        <span
+                          className={`a3-tag ${
+                            d.tipo === "Entrou" ? "in" : d.tipo === "Saiu" ? "out" : "mod"
+                          }`}
+                        >
+                          {d.tipo}
+                        </span>
+                        <span>{d.txt}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="a3-muted">
+                    Nada mudou em relação à versão {a3PublishedVersion}.
+                  </p>
+                )}
+              </section>
+            )}
 
             <div className="info">
               <img src="/assets/info.svg" alt="" />
@@ -3272,7 +4277,9 @@ export function AdminScreens({
                 <span className="int-sem r"><i /> 1 dia depois</span>
                 <span className="field-hint">Escalonamento ao gestor da unidade</span>
               </div>
-              <a onClick={() => setScreen("A4")}>Editar os textos das cobranças</a>
+              <span className="disabled-inline-link" aria-disabled="true" title="Tela desativada">
+                Editar os textos das cobranças
+              </span>
             </section>
           </div>
         )}
@@ -3311,18 +4318,24 @@ export function AdminScreens({
               </section>
               <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <h3>Início automático da análise</h3>
-                <div className="int-toolbar">
-                  <span>Comissão de Ética Nacional</span>
-                  <span className="adm-toggle" />
-                </div>
-                <div className="int-toolbar">
-                  <span>Comissão de diretoria</span>
-                  <span className="adm-toggle on" />
-                </div>
-                <div className="int-toolbar">
-                  <span>Comissões de Ética das UFs</span>
-                  <span className="adm-toggle on" />
-                </div>
+                {[
+                  ["nacional", "Comissão de Ética Nacional"],
+                  ["diretoria", "Comissão de diretoria"],
+                  ["ufs", "Comissões de Ética das UFs"],
+                ].map(([key, label]) => (
+                  <div className="int-toolbar" key={key}>
+                    <span>{label}</span>
+                    <button
+                      type="button"
+                      aria-pressed={!!a3AutoStart[key]}
+                      className={`adm-toggle ${a3AutoStart[key] ? "on" : ""}`}
+                      style={{ border: 0, cursor: "pointer" }}
+                      onClick={() =>
+                        setA3AutoStart((prev) => ({ ...prev, [key]: !prev[key] }))
+                      }
+                    />
+                  </div>
+                ))}
               </section>
             </div>
           </div>
@@ -3349,28 +4362,12 @@ export function AdminScreens({
             <h1>Textos e notificações</h1>
           </div>
           <div className="button-row" style={{ alignItems: "center" }}>
-            {formValidated && (
-              <span className="int-badge green">Formulário validado</span>
-            )}
             <button
               type="button"
               className="button secondary compact adm-icon-btn"
-              onClick={() => setFormValidated(true)}
-            >
-              <span className="material-symbols-outlined">fact_check</span>
-              Validar
-            </button>
-            <button
-              type="button"
-              className="button primary compact adm-icon-btn"
-              onClick={() => setModal("publicarForm")}
-            >
-              <span className="material-symbols-outlined">publish</span>
-              Publicar versão 8
-            </button>
-            <button
-              type="button"
-              className="button secondary compact adm-icon-btn"
+              disabled
+              aria-disabled="true"
+              title="Tela desativada"
               onClick={() => setScreen("G1")}
             >
               <span className="material-symbols-outlined">history</span>
@@ -3394,59 +4391,79 @@ export function AdminScreens({
             ))}
           </section>
 
-          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            <div className="int-toolbar">
-              <h3 style={{ margin: 0 }}>{a4Selected}</h3>
-              <span className="int-test-badge">T13</span>
-            </div>
-            <label>
-              Quando enviar
-              <select defaultValue="Registro da manifestação (abertura)">
-                <option>Registro da manifestação (abertura)</option>
-                <option>Evento ENCAMINHAR</option>
-                <option>Evento PEDIR_COMPLEMENTO</option>
-                <option>Evento ENCERRAR</option>
-              </select>
-            </label>
-            <label>
-              Assunto
-              <input defaultValue="Recebemos sua manifestação {{protocolo}}" />
-            </label>
-            <label>
-              Texto
-              <textarea
-                rows={7}
-                defaultValue={
-                  "Olá, {{nome}}.\n\nRecebemos sua manifestação. O número do protocolo é {{protocolo}} e o prazo de resposta é {{prazo}}.\n\nAcompanhe em {{link_acompanhamento}} com a sua chave de acesso.\n\nOuvidoria Empresa 1"
-                }
-              />
-            </label>
-            <div className="button-row" style={{ flexWrap: "wrap" }}>
-              {["{{nome}}", "{{protocolo}}", "{{prazo}}", "{{link_acompanhamento}}"].map((v) => (
-                <span className="int-badge green" key={v}>{v}</span>
-              ))}
-            </div>
-          </section>
+          {(() => {
+            const currentTpl = a4Templates[a4Selected] ?? {
+              subject: `${a4Selected} · {{protocolo}}`,
+              body: `Olá, {{nome}}.\n\nAtualização referente ao modelo "${a4Selected}" do protocolo {{protocolo}} (prazo: {{prazo}}).\n\nAcompanhe em {{link_acompanhamento}}.\n\nOuvidoria Empresa 1`,
+            };
+            const renderPreview = (txt: string) =>
+              txt
+                .replace(/\{\{nome\}\}/g, "Carla Mendes de Souza")
+                .replace(/\{\{protocolo\}\}/g, "2026-000123")
+                .replace(/\{\{prazo\}\}/g, "11/11/2026")
+                .replace(/\{\{link_acompanhamento\}\}/g, "ouvidoria.empresa1.com.br/acompanhar");
+            return (
+              <>
+                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                  <div className="int-toolbar">
+                    <h3 style={{ margin: 0 }}>{a4Selected}</h3>
+                    <span className="int-test-badge">T13</span>
+                  </div>
+                  <label>
+                    Quando enviar
+                    <select defaultValue="Registro da manifestação (abertura)">
+                      <option>Registro da manifestação (abertura)</option>
+                      <option>Evento ENCAMINHAR</option>
+                      <option>Evento PEDIR_COMPLEMENTO</option>
+                      <option>Evento ENCERRAR</option>
+                    </select>
+                  </label>
+                  <label>
+                    Assunto
+                    <input
+                      value={currentTpl.subject}
+                      onChange={(e) =>
+                        setA4Templates((prev) => ({
+                          ...prev,
+                          [a4Selected]: { ...currentTpl, subject: e.target.value },
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Texto
+                    <textarea
+                      rows={7}
+                      value={currentTpl.body}
+                      onChange={(e) =>
+                        setA4Templates((prev) => ({
+                          ...prev,
+                          [a4Selected]: { ...currentTpl, body: e.target.value },
+                        }))
+                      }
+                    />
+                  </label>
+                  <div className="button-row" style={{ flexWrap: "wrap" }}>
+                    {["{{nome}}", "{{protocolo}}", "{{prazo}}", "{{link_acompanhamento}}"].map((v) => (
+                      <span className="int-badge green" key={v}>{v}</span>
+                    ))}
+                  </div>
+                </section>
 
-          <section className="int-card" style={{ padding: 0, overflow: "hidden" }}>
-            <div style={{ padding: "12px 16px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", fontSize: "13px" }}>
-              <b>Assunto:</b> Recebemos sua manifestação 2026-000123
-            </div>
-            <div style={{ padding: "12px 16px", background: "var(--green)", color: "#fff", display: "flex", alignItems: "center", gap: "10px" }}>
-              <b>LOGO DA EMPRESA</b> · Ouvidoria
-            </div>
-            <div style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "10px", fontSize: "13.5px" }}>
-              <p>Olá, Carla Mendes de Souza.</p>
-              <p>
-                Recebemos sua manifestação. O número do protocolo é <b>2026-000123</b> e o prazo de
-                resposta é <b>11/11/2026</b>.
-              </p>
-              <p>
-                Acompanhe em <a>ouvidoria.empresa1.com.br/acompanhar</a> com a sua chave de acesso.
-              </p>
-              <p>Ouvidoria Empresa 1</p>
-            </div>
-          </section>
+                <section className="int-card" style={{ padding: 0, overflow: "hidden" }}>
+                  <div style={{ padding: "12px 16px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", fontSize: "13px" }}>
+                    <b>Assunto:</b> {renderPreview(currentTpl.subject)}
+                  </div>
+                  <div style={{ padding: "12px 16px", background: "var(--green)", color: "#fff", display: "flex", alignItems: "center", gap: "10px" }}>
+                    <b>LOGO DA EMPRESA</b> · Ouvidoria
+                  </div>
+                  <div style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "10px", fontSize: "13.5px", whiteSpace: "pre-line" }}>
+                    {renderPreview(currentTpl.body)}
+                  </div>
+                </section>
+              </>
+            );
+          })()}
         </div>
       </div>
     );
@@ -3509,16 +4526,24 @@ export function AdminScreens({
                 </thead>
                 <tbody>
                   {[
-                    ["Administrador e administrador técnico", true],
-                    ["Comissão de Ética e investigadores", true],
-                    ["Auditor", true],
-                    ["Gestor", true],
-                    ["Operador", true],
-                    ["Interlocutor e temporário (configurável)", false],
-                  ].map(([p, on]) => (
-                    <tr key={String(p)}>
+                    "Administrador e administrador técnico",
+                    "Comissão de Ética e investigadores",
+                    "Auditor",
+                    "Gestor",
+                    "Operador",
+                    "Interlocutor e temporário (configurável)",
+                  ].map((p) => (
+                    <tr key={p}>
                       <td>{p}</td>
-                      <td><span className={`adm-toggle ${on ? "on" : ""}`} /></td>
+                      <td>
+                        <button
+                          type="button"
+                          aria-pressed={!!a5Mfa[p]}
+                          className={`adm-toggle ${a5Mfa[p] ? "on" : ""}`}
+                          style={{ border: 0, cursor: "pointer" }}
+                          onClick={() => setA5Mfa((prev) => ({ ...prev, [p]: !prev[p] }))}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -3561,6 +4586,27 @@ export function AdminScreens({
             </div>
           </section>
         </div>
+
+        <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div className="int-toolbar">
+            <h3 style={{ margin: 0 }}>Privacidade e retenção de dados (LGPD · RN-40)</h3>
+            <span className="int-badge green">Mínimo 60 meses</span>
+          </div>
+          <div className="two-cols">
+            <div className="int-toolbar">
+              <span>Retenção mínima de denúncias</span>
+              <b>60 meses (bloqueado abaixo disso)</b>
+            </div>
+            <div className="int-toolbar">
+              <span>Retenção de manifestações</span>
+              <b>60 meses</b>
+            </div>
+          </div>
+          <p className="field-hint" style={{ margin: 0 }}>
+            Rotina mensal lista apenas registros vencidos para aprovação do Administrador; denúncias
+            com menos de 60 meses nunca entram.
+          </p>
+        </section>
 
         <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <h3 style={{ margin: 0 }}>Pedidos do titular (LGPD)</h3>
