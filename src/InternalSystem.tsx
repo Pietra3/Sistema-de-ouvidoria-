@@ -1902,9 +1902,6 @@ export function InternalSystem({
                     className="button primary compact"
                     onClick={() => setModal("minuta")}
                   >
-                    <span className="material-symbols-outlined" style={{ fontSize: "16px", marginRight: "6px" }}>
-                      check_circle
-                    </span>
                     Revisar minuta
                   </button>
                   <button
@@ -1912,15 +1909,12 @@ export function InternalSystem({
                     className="button secondary compact"
                     onClick={() => setModal("encerrar")}
                   >
-                    <span className="material-symbols-outlined" style={{ fontSize: "16px", marginRight: "6px" }}>
-                      task_alt
-                    </span>
                     Encerrar com resposta conclusiva
                   </button>
                   <div className="o4-more-wrap">
                     <button
                       type="button"
-                      className="button secondary compact"
+                      className="o4-more-trigger"
                       onClick={() => setO4MoreOpen((v) => !v)}
                     >
                       Mais ações
@@ -1933,13 +1927,16 @@ export function InternalSystem({
                         <button
                           type="button"
                           role="menuitem"
+                          className="primary-tile"
                           onClick={() => {
                             setO4MoreOpen(false);
                             setModal("encaminhar");
                           }}
                         >
-                          <span className="material-symbols-outlined">send</span>
-                          Encaminhar para área
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">send</span>
+                          </span>
+                          <span className="o4-more-label">Encaminhar para área</span>
                         </button>
                         <button
                           type="button"
@@ -1949,8 +1946,10 @@ export function InternalSystem({
                             setModal("complemento");
                           }}
                         >
-                          <span className="material-symbols-outlined">chat</span>
-                          Pedir complemento
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">chat</span>
+                          </span>
+                          <span className="o4-more-label">Pedir complemento</span>
                         </button>
                         <button
                           type="button"
@@ -1960,10 +1959,11 @@ export function InternalSystem({
                             setModal("prorrogacao");
                           }}
                         >
-                          <span className="material-symbols-outlined">schedule</span>
-                          Pedir prorrogação de prazo
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">schedule</span>
+                          </span>
+                          <span className="o4-more-label">Pedir prorrogação</span>
                         </button>
-                        <div className="o4-more-divider" role="separator" />
                         <button
                           type="button"
                           role="menuitem"
@@ -1972,8 +1972,10 @@ export function InternalSystem({
                             setModal("emailManifestante");
                           }}
                         >
-                          <span className="material-symbols-outlined">mail</span>
-                          Enviar e-mail ao manifestante
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">mail</span>
+                          </span>
+                          <span className="o4-more-label">Enviar e-mail</span>
                         </button>
                         <button
                           type="button"
@@ -1983,8 +1985,10 @@ export function InternalSystem({
                             setModal("obsInterna");
                           }}
                         >
-                          <span className="material-symbols-outlined">sticky_note_2</span>
-                          Observação interna
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">sticky_note_2</span>
+                          </span>
+                          <span className="o4-more-label">Observação interna</span>
                         </button>
                         <button
                           type="button"
@@ -1994,10 +1998,11 @@ export function InternalSystem({
                             setModal("convidarTemp");
                           }}
                         >
-                          <span className="material-symbols-outlined">person_add</span>
-                          Convidar usuário temporário ou externo
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">person_add</span>
+                          </span>
+                          <span className="o4-more-label">Convidar usuário</span>
                         </button>
-                        <div className="o4-more-divider" role="separator" />
                         <button
                           type="button"
                           role="menuitem"
@@ -2010,8 +2015,10 @@ export function InternalSystem({
                             navigateToScreen("O5");
                           }}
                         >
-                          <span className="material-symbols-outlined">lightbulb</span>
-                          Marcar melhoria
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">lightbulb</span>
+                          </span>
+                          <span className="o4-more-label">Marcar melhoria</span>
                         </button>
                         <button
                           type="button"
@@ -2021,8 +2028,10 @@ export function InternalSystem({
                             setModal("bloqueioUsuario");
                           }}
                         >
-                          <span className="material-symbols-outlined">block</span>
-                          Pedir bloqueio de usuário
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">block</span>
+                          </span>
+                          <span className="o4-more-label">Bloquear usuário</span>
                         </button>
                         <button
                           type="button"
@@ -2033,8 +2042,10 @@ export function InternalSystem({
                             setModal("converter");
                           }}
                         >
-                          <span className="material-symbols-outlined">warning</span>
-                          Converter em denúncia
+                          <span className="o4-more-circle">
+                            <span className="material-symbols-outlined">warning</span>
+                          </span>
+                          <span className="o4-more-label">Converter em denúncia</span>
                         </button>
                       </div>
                     )}
@@ -2169,6 +2180,35 @@ export function InternalSystem({
                       </div>
                     </div>
                   </section>
+
+                  <details className="int-card" open>
+                    <summary style={{ cursor: "pointer", fontWeight: 700 }}>
+                      Notas internas restritas (2)
+                    </summary>
+                    <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <p style={{ fontSize: "13px", margin: 0 }}>
+                        <b>Diego Martins · 22/10:</b> a Central informou que o boleto caiu na conta
+                        errada do convênio. Não citar na resposta.
+                      </p>
+                      <p className="field-hint" style={{ margin: 0 }}>
+                        Invisível a interlocutores e ao manifestante (RN-27).
+                      </p>
+                    </div>
+                  </details>
+
+                  <details className="int-card" open>
+                    <summary style={{ cursor: "pointer", fontWeight: 700 }}>
+                      Evidências restritas (1)
+                    </summary>
+                    <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <p style={{ fontSize: "13px", margin: 0 }}>
+                        <b>extrato_conciliacao_out.xlsx</b> · incluído por Ana Paula · 24/10
+                      </p>
+                      <p className="field-hint" style={{ margin: 0 }}>
+                        Repositório restrito da Ouvidoria; não liberado à área (RN-27).
+                      </p>
+                    </div>
+                  </details>
                 </div>
 
                 <div className="o4-main-col">
@@ -2326,36 +2366,6 @@ export function InternalSystem({
                       </li>
                     </ul>
                   </section>
-
-                  <div className="two-cols">
-                    <details className="int-card" open>
-                      <summary style={{ cursor: "pointer", fontWeight: 700 }}>
-                        Notas internas restritas (2)
-                      </summary>
-                      <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                        <p style={{ fontSize: "13px", margin: 0 }}>
-                          <b>Diego Martins · 22/10:</b> a Central informou que o boleto caiu na conta
-                          errada do convênio. Não citar na resposta.
-                        </p>
-                        <p className="field-hint" style={{ margin: 0 }}>
-                          Invisível a interlocutores e ao manifestante (RN-27).
-                        </p>
-                      </div>
-                    </details>
-                    <details className="int-card" open>
-                      <summary style={{ cursor: "pointer", fontWeight: 700 }}>
-                        Evidências restritas (1)
-                      </summary>
-                      <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                        <p style={{ fontSize: "13px", margin: 0 }}>
-                          <b>extrato_conciliacao_out.xlsx</b> · incluído por Ana Paula · 24/10
-                        </p>
-                        <p className="field-hint" style={{ margin: 0 }}>
-                          Repositório restrito da Ouvidoria; não liberado à área (RN-27).
-                        </p>
-                      </div>
-                    </details>
-                  </div>
                 </div>
               </div>
             </div>

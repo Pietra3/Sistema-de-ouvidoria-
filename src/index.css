@@ -4837,45 +4837,96 @@ button.o3-cpf-row:hover {
   position: relative;
 }
 
+.o4-more-trigger {
+  border: none;
+  background: #edf5f0;
+  color: var(--green);
+  border-radius: 8px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-family: "Figtree:Bold", Arial, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.o4-more-trigger:hover {
+  background: #e1efe7;
+}
+
 .o4-more-menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   right: 0;
   z-index: 40;
-  min-width: 290px;
+  width: min(340px, 92vw);
   background: #fff;
   border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  border-radius: 16px;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 6px;
 }
 
 .o4-more-menu button {
   width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  text-align: left;
-  padding: 8px 10px;
+  justify-content: flex-start;
+  gap: 7px;
+  text-align: center;
+  padding: 8px 4px;
   border: none;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
-  color: #1e293b;
-  font-size: 13px;
+  color: #334155;
+  font-size: 12px;
   font-family: "Figtree:Medium", Arial, sans-serif;
   cursor: pointer;
 }
 
+.o4-more-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #1e293b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.o4-more-label {
+  line-height: 1.25;
+}
+
 .o4-more-menu button .material-symbols-outlined {
-  font-size: 17px;
-  color: #64748b;
+  font-size: 21px;
+  color: inherit;
 }
 
 .o4-more-menu button:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: #f8fafc;
+}
+
+.o4-more-menu button:hover:not(:disabled) .o4-more-circle {
+  transform: translateY(-1px);
+  background: #e2e8f0;
+}
+
+.o4-more-menu button.primary-tile .o4-more-circle {
+  background: var(--green);
+  color: #ffffff;
+}
+
+.o4-more-menu button.primary-tile:hover:not(:disabled) .o4-more-circle {
+  background: #0b3c30;
 }
 
 .o4-more-menu button:disabled {
@@ -4883,14 +4934,9 @@ button.o3-cpf-row:hover {
   cursor: not-allowed;
 }
 
-.o4-more-menu button:disabled .material-symbols-outlined {
+.o4-more-menu button:disabled .o4-more-circle {
+  background: #f8fafc;
   color: #cbd5e1;
-}
-
-.o4-more-divider {
-  height: 1px;
-  background: #e2e8f0;
-  margin: 4px 2px;
 }
 
 .o4-more-menu button.danger {
@@ -4898,12 +4944,17 @@ button.o3-cpf-row:hover {
   font-family: "Figtree:Bold", Arial, sans-serif;
 }
 
-.o4-more-menu button.danger .material-symbols-outlined {
+.o4-more-menu button.danger .o4-more-circle {
+  background: #fbe9ec;
   color: var(--red);
 }
 
 .o4-more-menu button.danger:hover {
-  background: #fbe9ec;
+  background: #fff5f6;
+}
+
+.o4-more-menu button.danger:hover .o4-more-circle {
+  background: #f8d4da;
 }
 
 .o4-stepper-card {
