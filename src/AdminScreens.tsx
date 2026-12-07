@@ -5,11 +5,113 @@ type OrgUnit = {
   id: string;
   name: string;
   sigla: string;
+  uf?: string;
   parentId: string | null;
   responsavel: string;
   operadores: number;
   interlocutores: number;
 };
+
+const BRAZIL_UFS = [
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
+  "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
+  "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+];
+
+type A3DeadlineRule = {
+  id: string;
+  isDefault?: boolean;
+  natureza: string;
+  categoria: string;
+  canal: string;
+  unidade: string;
+  prazoResposta: number;
+  prazoArea: number;
+  contagem: "Corridos" | "Úteis";
+  limiteProrrogacoes: number;
+};
+
+const INITIAL_A3_DEADLINE_RULES: A3DeadlineRule[] = [
+  {
+    id: "rule-default",
+    isDefault: true,
+    natureza: "",
+    categoria: "",
+    canal: "",
+    unidade: "",
+    prazoResposta: 30,
+    prazoArea: 20,
+    contagem: "Corridos",
+    limiteProrrogacoes: 1,
+  },
+  {
+    id: "rule-1",
+    natureza: "Solicitação",
+    categoria: "Atendimento › 2ª via",
+    canal: "",
+    unidade: "",
+    prazoResposta: 5,
+    prazoArea: 3,
+    contagem: "Úteis",
+    limiteProrrogacoes: 1,
+  },
+  {
+    id: "rule-2",
+    natureza: "Consulta ao Código de Ética",
+    categoria: "",
+    canal: "",
+    unidade: "Empresa 1 Nacional",
+    prazoResposta: 20,
+    prazoArea: 15,
+    contagem: "Úteis",
+    limiteProrrogacoes: 1,
+  },
+];
+
+const UF_NOV_HOLIDAYS: Record<string, Array<{ day: number; label: string }>> = {
+  AC: [{ day: 17, label: "17/11 Tratado de Petrópolis (AC)" }],
+  AL: [{ day: 30, label: "30/11 Dia do Evangélico (AL)" }],
+  DF: [{ day: 30, label: "30/11 Dia do Evangélico (DF)" }],
+  MA: [{ day: 20, label: "20/11 Consciência Negra (MA)" }],
+  PB: [{ day: 5, label: "05/11 Dia do Município (PB)" }],
+  RJ: [{ day: 20, label: "20/11 Zumbi dos Palmares (RJ)" }],
+  RN: [{ day: 21, label: "21/11 Nossa Sra. da Apresentação (RN)" }],
+  RO: [{ day: 4, label: "04/11 Criação do Estado (RO)" }],
+};
+
+function formatA3RuleLabel(r: A3DeadlineRule): string {
+  if (r.isDefault) return "Regra padrão (todos os filtros vazios)";
+  const parts = [
+    r.natureza || "Todas",
+    r.categoria || "Todas",
+    r.canal || "Todos",
+    r.unidade || "Todas",
+  ];
+  return parts.join(" · ");
+}
+
+function findA3RuleTie(rules: A3DeadlineRule[]): [A3DeadlineRule, A3DeadlineRule] | null {
+  const specificity = (r: A3DeadlineRule) =>
+    [r.natureza, r.categoria, r.canal, r.unidade].filter(Boolean).length;
+  for (let i = 0; i < rules.length; i++) {
+    for (let j = i + 1; j < rules.length; j++) {
+      const a = rules[i];
+      const b = rules[j];
+      if (a.isDefault || b.isDefault) continue;
+      const specA = specificity(a);
+      const specB = specificity(b);
+      if (specA !== specB) continue;
+      const conflictNat = !a.natureza || !b.natureza || a.natureza === b.natureza;
+      const conflictCat = !a.categoria || !b.categoria || a.categoria === b.categoria;
+      const conflictCan = !a.canal || !b.canal || a.canal === b.canal;
+      const conflictUni = !a.unidade || !b.unidade || a.unidade === b.unidade;
+      if (conflictNat && conflictCat && conflictCan && conflictUni) {
+        return [a, b];
+      }
+    }
+  }
+  return null;
+}
 
 const INITIAL_ORG_UNITS: OrgUnit[] = [
   {
@@ -175,7 +277,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "ana.paula.ribeiro@go.empresa1.com.br",
     profile: "Operador",
     units: "Empresa 1/GO",
-    login: "Entra ID",
+    login: "Senha local",
     status: "Ativo",
   },
   {
@@ -184,7 +286,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "diego.martins@go.empresa1.com.br",
     profile: "Operador",
     units: "Empresa 1/GO, Empresa 1/DF",
-    login: "Entra ID",
+    login: "Senha local",
     status: "Ativo",
   },
   {
@@ -193,7 +295,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "rafael.lima@go.empresa1.com.br",
     profile: "Interlocutor",
     units: "Capacitação GO",
-    login: "Entra ID",
+    login: "Senha local",
     status: "Ativo",
   },
   {
@@ -211,7 +313,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "paulo.viana@empresa1.com.br",
     profile: "Investigador",
     units: "Empresa 1 Nacional",
-    login: "Entra ID + MFA",
+    login: "Senha local",
     status: "Ativo",
   },
   {
@@ -220,7 +322,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "helena.costa@empresa1.com.br",
     profile: "Comissão de Ética",
     units: "Empresa 1 Nacional",
-    login: "Entra ID + MFA",
+    login: "Senha local",
     status: "Ativo",
   },
   {
@@ -229,7 +331,7 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     email: "carlos.pinto@ba.empresa1.com.br",
     profile: "Operador",
     units: "Empresa 1/BA",
-    login: "Entra ID",
+    login: "Senha local",
     status: "Desativado (lógico)",
   },
 ];
@@ -623,7 +725,7 @@ export function AdminScreens({
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserProfile, setNewUserProfile] = useState("Operador");
   const [newUserUnit, setNewUserUnit] = useState("Empresa 1/GO");
-  const [newUserLogin, setNewUserLogin] = useState("Entra ID");
+  const [newUserLogin, setNewUserLogin] = useState("Senha local");
   const [statusModalUserId, setStatusModalUserId] = useState<string | null>(null);
   const [tempUsers, setTempUsers] = useState<TempUser[]>(INITIAL_TEMP_USERS);
   const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null);
@@ -648,6 +750,7 @@ export function AdminScreens({
   const [newUnitKind, setNewUnitKind] = useState<"unidade" | "subunidade">("unidade");
   const [newUnitName, setNewUnitName] = useState("");
   const [newUnitSigla, setNewUnitSigla] = useState("");
+  const [newUnitUf, setNewUnitUf] = useState("");
   const [newUnitParentId, setNewUnitParentId] = useState<string>("");
   const [newUnitResp, setNewUnitResp] = useState("");
   const [newUnitOps, setNewUnitOps] = useState("0");
@@ -770,11 +873,33 @@ export function AdminScreens({
   const [a3NewFrom, setA3NewFrom] = useState<string>("");
   const [a3NewTo, setA3NewTo] = useState<string>("");
   const [a3StatusMsg, setA3StatusMsg] = useState<string>("");
+  const [a3DeadlineRules, setA3DeadlineRules] = useState<A3DeadlineRule[]>(INITIAL_A3_DEADLINE_RULES);
+  const [a3RulesPubVer, setA3RulesPubVer] = useState<number>(4);
+  const [a3RuleModalOpen, setA3RuleModalOpen] = useState<boolean>(false);
+  const [a3EditingRuleId, setA3EditingRuleId] = useState<string | null>(null);
+  const [a3RuleForm, setA3RuleForm] = useState<Omit<A3DeadlineRule, "id">>({
+    natureza: "",
+    categoria: "",
+    canal: "",
+    unidade: "",
+    prazoResposta: 30,
+    prazoArea: 20,
+    contagem: "Corridos",
+    limiteProrrogacoes: 1,
+  });
+  const [a3RuleFormError, setA3RuleFormError] = useState<string>("");
+  const [a3RulesPublishStatus, setA3RulesPublishStatus] = useState<{
+    type: "ok" | "tie" | "art16";
+    message: string;
+    pair?: [A3DeadlineRule, A3DeadlineRule];
+  } | null>(null);
+  const [a3DeviationOpen, setA3DeviationOpen] = useState<boolean>(false);
+  const [a3DeviationText, setA3DeviationText] = useState<string>("");
+  const [a3CalendarUf, setA3CalendarUf] = useState<string>("GO");
   const [inactiveUnitIds, setInactiveUnitIds] = useState<string[]>([]);
   const [a1DeniedProrrog, setA1DeniedProrrog] = useState<string[]>([]);
   const [a1BlockStatus, setA1BlockStatus] = useState<"pending" | "validated" | "refused">("pending");
   const [a1ActiveBlockUndone, setA1ActiveBlockUndone] = useState(false);
-  const [entraSyncMsg, setEntraSyncMsg] = useState<string | null>(null);
   const [a3AutoStart, setA3AutoStart] = useState<Record<string, boolean>>({
     nacional: false,
     diretoria: true,
@@ -859,20 +984,6 @@ export function AdminScreens({
                 <path d="m9 12 2 2 4-4" />
               </svg>
               Regras de conflito de interesse
-            </button>
-            <button
-              type="button"
-              className="button secondary compact adm-icon-btn"
-              disabled
-              aria-disabled="true"
-              title="Tela desativada"
-              onClick={() => setScreen("G1")}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-              Histórico de alterações
             </button>
           </div>
         </div>
@@ -1133,6 +1244,7 @@ export function AdminScreens({
             setNewUnitKind(unit.parentId ? "subunidade" : "unidade");
             setNewUnitName(unit.name);
             setNewUnitSigla(unit.sigla);
+            setNewUnitUf(unit.uf ?? "");
             setNewUnitParentId(unit.parentId ?? "");
             setNewUnitResp(unit.responsavel === "Não definido" ? "" : unit.responsavel);
             setNewUnitOps(String(unit.operadores));
@@ -1147,6 +1259,7 @@ export function AdminScreens({
             const sigla =
               newUnitSigla.trim().toUpperCase() ||
               trimmedName.toUpperCase().slice(0, 14);
+            const uf = newUnitUf || undefined;
             const parentId =
               newUnitKind === "subunidade" && newUnitParentId ? newUnitParentId : null;
             const responsavel = newUnitResp.trim() || "Não definido";
@@ -1161,6 +1274,7 @@ export function AdminScreens({
                         ...u,
                         name: trimmedName,
                         sigla,
+                        uf,
                         parentId,
                         responsavel,
                         operadores,
@@ -1179,6 +1293,7 @@ export function AdminScreens({
                 id,
                 name: trimmedName,
                 sigla,
+                uf,
                 parentId,
                 responsavel,
                 operadores,
@@ -1194,6 +1309,7 @@ export function AdminScreens({
             setEditingUnitId(null);
             setNewUnitName("");
             setNewUnitSigla("");
+            setNewUnitUf("");
             setNewUnitParentId("");
             setNewUnitResp("");
             setNewUnitOps("0");
@@ -1270,6 +1386,7 @@ export function AdminScreens({
                         setNewUnitKind("unidade");
                         setNewUnitName("");
                         setNewUnitSigla("");
+                        setNewUnitUf("");
                         setNewUnitParentId(selectedUnitObj?.id ?? orgUnits[0]?.id ?? "");
                         setNewUnitResp("");
                         setNewUnitOps("0");
@@ -1328,6 +1445,14 @@ export function AdminScreens({
                     <dl className="privacy-dl" style={{ gridTemplateColumns: "150px 1fr", marginTop: "14px" }}>
                       <dt>Sigla</dt>
                       <dd><b>{selectedUnitObj?.sigla}</b></dd>
+                      <dt>UF</dt>
+                      <dd>
+                        {selectedUnitObj?.uf
+                          ? selectedUnitObj.uf
+                          : parentUnitObj?.uf
+                            ? `${parentUnitObj.uf} (herdada da unidade superior)`
+                            : "Não definida (herda da unidade acima)"}
+                      </dd>
                       <dt>Unidade superior</dt>
                       <dd>{parentUnitObj ? parentUnitObj.name : "Sem vínculo (nível raiz)"}</dd>
                       <dt>Responsável</dt>
@@ -1445,6 +1570,24 @@ export function AdminScreens({
                             />
                           </label>
                         </div>
+
+                        <label>
+                          UF
+                          <select
+                            value={newUnitUf}
+                            onChange={(e) => setNewUnitUf(e.target.value)}
+                          >
+                            <option value="">Sem UF (herda da unidade acima)</option>
+                            {BRAZIL_UFS.map((uf) => (
+                              <option key={uf} value={uf}>
+                                {uf}
+                              </option>
+                            ))}
+                          </select>
+                          <small className="field-hint">
+                            Opcional. Sem UF definida, a unidade herda a UF da unidade acima.
+                          </small>
+                        </label>
 
                         {newUnitKind === "subunidade" && (
                           <label>
@@ -1590,22 +1733,13 @@ export function AdminScreens({
                 <div className="button-row">
                   <button
                     type="button"
-                    className="button secondary compact"
-                    onClick={() =>
-                      setEntraSyncMsg("Sincronização com Microsoft Entra ID concluída (0 pendências).")
-                    }
-                  >
-                    Sincronizar com Entra ID
-                  </button>
-                  <button
-                    type="button"
                     className="button primary compact"
                     onClick={() => {
                       setNewUserName("");
                       setNewUserEmail("");
                       setNewUserProfile("Operador");
                       setNewUserUnit("Empresa 1/GO");
-                      setNewUserLogin("Entra ID");
+                      setNewUserLogin("Senha local");
                       setNewUserModalOpen(true);
                     }}
                   >
@@ -1767,8 +1901,6 @@ export function AdminScreens({
                             value={newUserLogin}
                             onChange={(e) => setNewUserLogin(e.target.value)}
                           >
-                            <option>Entra ID</option>
-                            <option>Entra ID + MFA</option>
                             <option>Senha local</option>
                           </select>
                         </label>
@@ -3590,19 +3722,6 @@ export function AdminScreens({
           <div>
             <h1>Fluxos e prazos</h1>
           </div>
-          <div className="button-row" style={{ alignItems: "center" }}>
-            <button
-              type="button"
-              className="button secondary compact adm-icon-btn"
-              disabled
-              aria-disabled="true"
-              title="Tela desativada"
-              onClick={() => setScreen("G1")}
-            >
-              <span className="material-symbols-outlined">history</span>
-              Histórico de alterações
-            </button>
-          </div>
         </div>
 
         <div className="adm-underline-tabs">
@@ -4281,116 +4400,563 @@ export function AdminScreens({
           </div>
         )}
 
-        {a3Tab === "p" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            <div className="int-table-wrap">
-              <table className="int-table">
-                <thead>
-                  <tr>
-                    <th>NATUREZA</th>
-                    <th>CATEGORIA</th>
-                    <th>CANAL</th>
-                    <th>UNIDADE</th>
-                    <th>PRAZO</th>
-                    <th>CONTAGEM</th>
-                    <th>PRORROGAÇÃO</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Todas</td>
-                    <td>Todas</td>
-                    <td>Todos</td>
-                    <td>Todas</td>
-                    <td>30 dias</td>
-                    <td>Corridos</td>
-                    <td>1 × igual período · decide o Admin</td>
-                  </tr>
-                  <tr>
-                    <td>Solicitação</td>
-                    <td>Atendimento › 2ª via</td>
-                    <td>Todos</td>
-                    <td>Todas</td>
-                    <td>5 dias</td>
-                    <td>Úteis</td>
-                    <td>+5</td>
-                  </tr>
-                  <tr>
-                    <td>Consulta ao Código de Ética</td>
-                    <td>Todas</td>
-                    <td>Todos</td>
-                    <td>Empresa 1 Nacional</td>
-                    <td>20 dias</td>
-                    <td>Úteis</td>
-                    <td>+20</td>
-                  </tr>
-                  <tr>
-                    <td colSpan={4}>Resposta da área (encaminhamento) · nunca passa do prazo final</td>
-                    <td>20 dias</td>
-                    <td>Corridos</td>
-                    <td>1 × igual período · decide o Admin</td>
-                  </tr>
-                </tbody>
-              </table>
-              <TablePagination />
-            </div>
-            <p className="field-hint">
-              Vence a regra mais específica. O prazo é calculado ao sair da triagem e fica gravado no
-              registro.
-            </p>
-          </div>
-        )}
+        {a3Tab === "p" && (() => {
+          const openNewRule = () => {
+            setA3EditingRuleId(null);
+            setA3RuleForm({
+              natureza: "",
+              categoria: "",
+              canal: "",
+              unidade: "",
+              prazoResposta: 30,
+              prazoArea: 20,
+              contagem: "Corridos",
+              limiteProrrogacoes: 1,
+            });
+            setA3RuleFormError("");
+            setA3RuleModalOpen(true);
+          };
 
-        {a3Tab === "c" && (
-          <div className="two-cols">
-            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              <h3 style={{ margin: 0 }}>Novembro de 2026</h3>
-              <div className="adm-cal">
-                {["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => (
-                  <div className="adm-cal-head" key={i}>{d}</div>
-                ))}
-                {Array.from({ length: 30 }, (_, i) => {
-                  const day = i + 1;
-                  const wd = day % 7;
-                  const isHoliday = [2, 15, 20].includes(day);
-                  const isWeekend = wd === 0 || wd === 1;
-                  return (
-                    <div
-                      key={day}
-                      className={`adm-cal-day ${isHoliday ? "holiday" : isWeekend ? "weekend" : ""}`}
-                    >
-                      {day}
-                    </div>
-                  );
-                })}
+          const openEditRule = (rule: A3DeadlineRule) => {
+            setA3EditingRuleId(rule.id);
+            setA3RuleForm({
+              isDefault: rule.isDefault,
+              natureza: rule.natureza,
+              categoria: rule.categoria,
+              canal: rule.canal,
+              unidade: rule.unidade,
+              prazoResposta: rule.prazoResposta,
+              prazoArea: rule.prazoArea,
+              contagem: rule.contagem,
+              limiteProrrogacoes: rule.limiteProrrogacoes,
+            });
+            setA3RuleFormError("");
+            setA3RuleModalOpen(true);
+          };
+
+          const handleSaveRule = (e: FormEvent) => {
+            e.preventDefault();
+            const isDefault = !!a3RuleForm.isDefault;
+            if (
+              !isDefault &&
+              !a3RuleForm.natureza.trim() &&
+              !a3RuleForm.categoria.trim() &&
+              !a3RuleForm.canal.trim() &&
+              !a3RuleForm.unidade.trim()
+            ) {
+              setA3RuleFormError("A regra padrão já cobre todos os filtros vazios. Preencha ao menos um filtro.");
+              return;
+            }
+            const cleaned: Omit<A3DeadlineRule, "id"> = {
+              isDefault,
+              natureza: isDefault ? "" : a3RuleForm.natureza.trim(),
+              categoria: isDefault ? "" : a3RuleForm.categoria.trim(),
+              canal: isDefault ? "" : a3RuleForm.canal.trim(),
+              unidade: isDefault ? "" : a3RuleForm.unidade.trim(),
+              prazoResposta: Math.max(1, Number(a3RuleForm.prazoResposta) || 30),
+              prazoArea: Math.max(1, Number(a3RuleForm.prazoArea) || 20),
+              contagem: a3RuleForm.contagem,
+              limiteProrrogacoes: Math.max(0, Number(a3RuleForm.limiteProrrogacoes) || 0),
+            };
+            if (a3EditingRuleId) {
+              setA3DeadlineRules((prev) =>
+                prev.map((r) => (r.id === a3EditingRuleId ? { ...cleaned, id: r.id } : r))
+              );
+            } else {
+              setA3DeadlineRules((prev) => [...prev, { ...cleaned, id: `rule-${Date.now()}` }]);
+            }
+            setA3RulesPublishStatus(null);
+            setA3RuleModalOpen(false);
+          };
+
+          const handlePublishRules = (skipDeviationCheck = false) => {
+            const tie = findA3RuleTie(a3DeadlineRules);
+            if (tie) {
+              setA3RulesPublishStatus({
+                type: "tie",
+                message: "Empate entre duas regras com a mesma especificidade. Ajuste os filtros para desempatar.",
+                pair: tie,
+              });
+              return;
+            }
+            const violatesArt16 = a3DeadlineRules.some(
+              (r) => r.prazoResposta > 30 || r.limiteProrrogacoes > 1 || r.prazoArea > r.prazoResposta
+            );
+            if (violatesArt16) {
+              setA3RulesPublishStatus({
+                type: "art16",
+                message:
+                  "Recusa pela conferência legal (art. 16): o prazo de resposta não pode ultrapassar 30 dias, o prazo da área não pode exceder o prazo de resposta e o limite de prorrogações máximo é 1.",
+              });
+              return;
+            }
+            const hasDeviation = a3DeadlineRules.some(
+              (r) => r.prazoResposta !== 30 || r.prazoArea !== 20 || r.limiteProrrogacoes !== 1
+            );
+            if (hasDeviation && !skipDeviationCheck) {
+              setA3DeviationText("");
+              setA3DeviationOpen(true);
+              return;
+            }
+            const nextVer = a3RulesPubVer + 1;
+            setA3RulesPubVer(nextVer);
+            setA3DeviationOpen(false);
+            setA3RulesPublishStatus({
+              type: "ok",
+              message: `Conjunto de regras publicado (versão ${nextVer}).`,
+            });
+          };
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div className="int-toolbar">
+                <div className="button-row" style={{ alignItems: "center" }}>
+                  <span className="int-badge green">Publicada: versão {a3RulesPubVer}</span>
+                  <span className="a3-muted" style={{ margin: 0 }}>
+                    {a3DeadlineRules.length} {a3DeadlineRules.length === 1 ? "regra" : "regras"}
+                  </span>
+                </div>
+                <div className="button-row" style={{ alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={openNewRule}
+                  >
+                    + Nova regra
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    onClick={() => handlePublishRules(false)}
+                  >
+                    Publicar
+                  </button>
+                </div>
+              </div>
+
+              {a3RulesPublishStatus?.type === "ok" && (
+                <div role="status" className="a3-banner-ok">
+                  {a3RulesPublishStatus.message}
+                </div>
+              )}
+
+              {a3RulesPublishStatus && a3RulesPublishStatus.type !== "ok" && (
+                <div role="alert" className="int-card a3-validation-err">
+                  <h3 style={{ margin: 0, color: "var(--red)" }}>
+                    {a3RulesPublishStatus.type === "tie"
+                      ? "Publicação bloqueada: empate entre regras"
+                      : "Publicação recusada pela conferência legal (art. 16)"}
+                  </h3>
+                  <p style={{ margin: 0, fontSize: "13.5px", color: "#7f1d1d" }}>
+                    {a3RulesPublishStatus.message}
+                  </p>
+                  {a3RulesPublishStatus.pair && (
+                    <ul className="a3-err-list">
+                      <li>
+                        <b>Regra A:</b> {formatA3RuleLabel(a3RulesPublishStatus.pair[0])}
+                      </li>
+                      <li>
+                        <b>Regra B:</b> {formatA3RuleLabel(a3RulesPublishStatus.pair[1])}
+                      </li>
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="int-table-wrap">
+                <table className="int-table">
+                  <thead>
+                    <tr>
+                      <th>NATUREZA</th>
+                      <th>CATEGORIA</th>
+                      <th>CANAL</th>
+                      <th>UNIDADE</th>
+                      <th>PRAZO DE RESPOSTA</th>
+                      <th>PRAZO DA ÁREA</th>
+                      <th>CONTAGEM</th>
+                      <th>LIMITE DE PRORROGAÇÕES</th>
+                      <th>AÇÕES</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {a3DeadlineRules.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          {r.natureza || "Todas"}{" "}
+                          {r.isDefault && <span className="int-badge green">Padrão</span>}
+                        </td>
+                        <td>{r.categoria || "Todas"}</td>
+                        <td>{r.canal || "Todos"}</td>
+                        <td>{r.unidade || "Todas"}</td>
+                        <td>{r.prazoResposta} dias</td>
+                        <td>{r.prazoArea} dias</td>
+                        <td>{r.contagem}</td>
+                        <td>{r.limiteProrrogacoes}</td>
+                        <td>
+                          <div className="button-row" style={{ gap: "6px" }}>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => openEditRule(r)}
+                            >
+                              Editar
+                            </button>
+                            {!r.isDefault && (
+                              <button
+                                type="button"
+                                className="a3-icon-btn"
+                                title="Excluir regra"
+                                aria-label="Excluir regra"
+                                onClick={() => {
+                                  setA3DeadlineRules((prev) => prev.filter((item) => item.id !== r.id));
+                                  setA3RulesPublishStatus(null);
+                                }}
+                              >
+                                <span className="material-symbols-outlined" style={{ fontSize: "18px" }}>
+                                  delete
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <TablePagination />
               </div>
               <p className="field-hint">
-                Feriados: 02/11 Finados, 15/11 Proclamação da República, 20/11 Consciência Negra.
+                Vence a regra mais específica. O prazo é calculado ao sair da triagem e fica gravado no
+                registro. A regra padrão (todos os filtros vazios) é obrigatória e não pode ser excluída.
               </p>
-            </section>
-            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div className="int-toolbar">
-                <h3 style={{ margin: 0 }}>Cobrança de SLA</h3>
-                <span className="int-test-badge">T38</span>
-              </div>
-              <div className="int-toolbar">
-                <span className="int-sem g"><i /> 3 dias antes</span>
-                <span className="field-hint">Lembrete ao responsável e ao interlocutor</span>
-              </div>
-              <div className="int-toolbar">
-                <span className="int-sem y"><i /> No dia do vencimento</span>
-                <span className="field-hint">Alerta ao responsável e ao gestor</span>
-              </div>
-              <div className="int-toolbar">
-                <span className="int-sem r"><i /> 1 dia depois</span>
-                <span className="field-hint">Escalonamento ao gestor da unidade</span>
-              </div>
-              <span className="disabled-inline-link" aria-disabled="true" title="Tela desativada">
-                Editar os textos das cobranças
-              </span>
-            </section>
-          </div>
-        )}
+
+              {a3RuleModalOpen && (
+                <div
+                  className="int-modal-overlay adm-blur-overlay"
+                  onClick={() => setA3RuleModalOpen(false)}
+                >
+                  <div className="int-modal" onClick={(e) => e.stopPropagation()}>
+                    <div className="int-modal-head">
+                      <h3>
+                        {a3EditingRuleId
+                          ? a3RuleForm.isDefault
+                            ? "Editar regra padrão"
+                            : "Editar regra de prazo"
+                          : "Nova regra de prazo"}
+                      </h3>
+                      <button
+                        type="button"
+                        className="int-modal-close"
+                        onClick={() => setA3RuleModalOpen(false)}
+                        aria-label="Fechar"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <form onSubmit={handleSaveRule}>
+                      <div className="int-modal-body">
+                        {a3RuleForm.isDefault ? (
+                          <div className="a3-note-card" style={{ padding: "10px 12px", borderRadius: "8px" }}>
+                            Regra padrão: todos os filtros permanecem vazios (Todas / Todos).
+                          </div>
+                        ) : (
+                          <>
+                            <div className="int-grid-2">
+                              <label>
+                                Natureza
+                                <select
+                                  value={a3RuleForm.natureza}
+                                  onChange={(e) =>
+                                    setA3RuleForm((prev) => ({ ...prev, natureza: e.target.value }))
+                                  }
+                                >
+                                  <option value="">Todas</option>
+                                  <option>Reclamação</option>
+                                  <option>Solicitação</option>
+                                  <option>Sugestão</option>
+                                  <option>Elogio</option>
+                                  <option>Consulta ao Código de Ética</option>
+                                </select>
+                              </label>
+                              <label>
+                                Categoria
+                                <input
+                                  placeholder="Todas (ex.: Atendimento › 2ª via)"
+                                  value={a3RuleForm.categoria}
+                                  onChange={(e) =>
+                                    setA3RuleForm((prev) => ({ ...prev, categoria: e.target.value }))
+                                  }
+                                />
+                              </label>
+                            </div>
+                            <div className="int-grid-2">
+                              <label>
+                                Canal
+                                <select
+                                  value={a3RuleForm.canal}
+                                  onChange={(e) =>
+                                    setA3RuleForm((prev) => ({ ...prev, canal: e.target.value }))
+                                  }
+                                >
+                                  <option value="">Todos</option>
+                                  <option>Portal</option>
+                                  <option>E-mail</option>
+                                  <option>Telefone / 0800</option>
+                                  <option>Presencial</option>
+                                </select>
+                              </label>
+                              <label>
+                                Unidade
+                                <select
+                                  value={a3RuleForm.unidade}
+                                  onChange={(e) =>
+                                    setA3RuleForm((prev) => ({ ...prev, unidade: e.target.value }))
+                                  }
+                                >
+                                  <option value="">Todas</option>
+                                  {orgUnits.map((u) => (
+                                    <option key={u.id} value={u.name}>
+                                      {u.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                          </>
+                        )}
+
+                        <div className="int-grid-2">
+                          <label>
+                            Prazo de resposta (dias) <span className="req-star">*</span>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={a3RuleForm.prazoResposta}
+                              onChange={(e) =>
+                                setA3RuleForm((prev) => ({
+                                  ...prev,
+                                  prazoResposta: Number(e.target.value),
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            Prazo da área (dias) <span className="req-star">*</span>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={a3RuleForm.prazoArea}
+                              onChange={(e) =>
+                                setA3RuleForm((prev) => ({
+                                  ...prev,
+                                  prazoArea: Number(e.target.value),
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        <div className="int-grid-2">
+                          <label>
+                            Contagem <span className="req-star">*</span>
+                            <select
+                              value={a3RuleForm.contagem}
+                              onChange={(e) =>
+                                setA3RuleForm((prev) => ({
+                                  ...prev,
+                                  contagem: e.target.value as "Corridos" | "Úteis",
+                                }))
+                              }
+                            >
+                              <option value="Corridos">Corridos</option>
+                              <option value="Úteis">Úteis</option>
+                            </select>
+                          </label>
+                          <label>
+                            Limite de prorrogações <span className="req-star">*</span>
+                            <input
+                              type="number"
+                              min={0}
+                              required
+                              value={a3RuleForm.limiteProrrogacoes}
+                              onChange={(e) =>
+                                setA3RuleForm((prev) => ({
+                                  ...prev,
+                                  limiteProrrogacoes: Number(e.target.value),
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        {a3RuleFormError && (
+                          <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>
+                            {a3RuleFormError}
+                          </p>
+                        )}
+                      </div>
+                      <div className="int-modal-foot">
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => setA3RuleModalOpen(false)}
+                        >
+                          Cancelar
+                        </button>
+                        <button type="submit" className="button primary compact">
+                          Salvar regra
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {a3DeviationOpen && (
+                <div
+                  className="int-modal-overlay adm-blur-overlay"
+                  onClick={() => setA3DeviationOpen(false)}
+                >
+                  <div className="int-modal" onClick={(e) => e.stopPropagation()}>
+                    <div className="int-modal-head">
+                      <h3>Pedido de justificativa (desvio)</h3>
+                      <button
+                        type="button"
+                        className="int-modal-close"
+                        onClick={() => setA3DeviationOpen(false)}
+                        aria-label="Fechar"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!a3DeviationText.trim()) return;
+                        handlePublishRules(true);
+                      }}
+                    >
+                      <div className="int-modal-body">
+                        <p style={{ margin: 0, fontSize: "13.5px", color: "#334155" }}>
+                          Há regras com valores diferentes do padrão (30 dias resposta / 20 dias área / 1 prorrogação). Registre a justificativa do desvio para concluir a publicação.
+                        </p>
+                        <label>
+                          Justificativa do desvio <span className="req-star">*</span>
+                          <textarea
+                            rows={3}
+                            required
+                            placeholder="Descreva o motivo técnico ou normativo para o desvio de prazo…"
+                            value={a3DeviationText}
+                            onChange={(e) => setA3DeviationText(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="int-modal-foot">
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => setA3DeviationOpen(false)}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="button primary compact"
+                          disabled={!a3DeviationText.trim()}
+                        >
+                          Confirmar desvio e publicar
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {a3Tab === "c" && (() => {
+          const ufHolidays = UF_NOV_HOLIDAYS[a3CalendarUf] ?? [];
+          const ufHolidayDays = ufHolidays.map((h) => h.day);
+          const nationalHolidayDays = [2, 15, 20];
+          const allHolidayLabels = [
+            "02/11 Finados (Nacional)",
+            "15/11 Proclamação da República (Nacional)",
+            "20/11 Consciência Negra (Nacional)",
+            ...ufHolidays.map((h) => h.label),
+          ];
+
+          return (
+            <div className="two-cols">
+              <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <div className="int-toolbar">
+                  <h3 style={{ margin: 0 }}>Novembro de 2026</h3>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 600 }}>
+                    UF
+                    <select
+                      value={a3CalendarUf}
+                      aria-label="Selecionar UF para visualizar feriados"
+                      onChange={(e) => setA3CalendarUf(e.target.value)}
+                      style={{ minWidth: "88px", height: "34px", minHeight: "34px" }}
+                    >
+                      {BRAZIL_UFS.map((uf) => (
+                        <option key={uf} value={uf}>
+                          {uf}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="adm-cal">
+                  {["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => (
+                    <div className="adm-cal-head" key={i}>{d}</div>
+                  ))}
+                  {Array.from({ length: 30 }, (_, i) => {
+                    const day = i + 1;
+                    const wd = day % 7;
+                    const isHoliday =
+                      nationalHolidayDays.includes(day) || ufHolidayDays.includes(day);
+                    const isWeekend = wd === 0 || wd === 1;
+                    return (
+                      <div
+                        key={day}
+                        className={`adm-cal-day ${isHoliday ? "holiday" : isWeekend ? "weekend" : ""}`}
+                      >
+                        {day}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  <b>Feriados (somente leitura · {a3CalendarUf}):</b> {allHolidayLabels.join(", ")}.
+                </p>
+              </section>
+              <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div className="int-toolbar">
+                  <h3 style={{ margin: 0 }}>Cobrança de SLA</h3>
+                  <span className="int-test-badge">T38</span>
+                </div>
+                <div className="int-toolbar">
+                  <span className="int-sem g"><i /> 3 dias antes</span>
+                  <span className="field-hint">Lembrete ao responsável e ao interlocutor</span>
+                </div>
+                <div className="int-toolbar">
+                  <span className="int-sem y"><i /> No dia do vencimento</span>
+                  <span className="field-hint">Alerta ao responsável e ao gestor</span>
+                </div>
+                <div className="int-toolbar">
+                  <span className="int-sem r"><i /> 1 dia depois</span>
+                  <span className="field-hint">Escalonamento ao gestor da unidade</span>
+                </div>
+                <span className="disabled-inline-link" aria-disabled="true" title="Tela desativada">
+                  Editar os textos das cobranças
+                </span>
+              </section>
+            </div>
+          );
+        })()}
 
         {a3Tab === "d" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -4468,19 +5034,6 @@ export function AdminScreens({
         <div className="int-page-head">
           <div>
             <h1>Textos e notificações</h1>
-          </div>
-          <div className="button-row" style={{ alignItems: "center" }}>
-            <button
-              type="button"
-              className="button secondary compact adm-icon-btn"
-              disabled
-              aria-disabled="true"
-              title="Tela desativada"
-              onClick={() => setScreen("G1")}
-            >
-              <span className="material-symbols-outlined">history</span>
-              Histórico de alterações
-            </button>
           </div>
         </div>
 

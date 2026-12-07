@@ -4070,8 +4070,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  overflow: visible;
 }
 
 .o2-date-input-wrap {
@@ -4082,15 +4082,75 @@ textarea {
   flex-shrink: 0;
 }
 
-.o2-date-input-wrap .material-symbols-outlined {
+.o2-date-icon-btn {
   position: absolute;
-  left: 11px;
-  font-size: 16px;
+  left: 6px;
+  border: none;
+  background: transparent;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: #64748b;
-  pointer-events: none;
+  cursor: pointer;
+  border-radius: 6px;
 }
 
-.o2-filter-bar .o2-date-input-wrap input {
+.o2-date-icon-btn:hover {
+  background: #f1f5f9;
+  color: var(--green);
+}
+
+.o2-date-icon-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.o2-date-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 45;
+  width: 300px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.o2-date-popover-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.o2-date-popover-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.o2-date-popover-grid input[type="date"] {
+  margin-top: 0;
+  padding: 4px 8px;
+  min-height: 34px;
+  height: 34px;
+  font-size: 12px;
+}
+
+.o2-date-popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.o2-filter-bar .o2-date-input-wrap > input {
   width: 100%;
   min-height: 36px;
   height: 36px;
@@ -4100,10 +4160,16 @@ textarea {
 
 .o2-search-input-wrap {
   position: relative;
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 200px;
   display: flex;
   align-items: center;
+  transition: flex 0.2s ease, min-width 0.2s ease;
+}
+
+.o2-search-input-wrap:focus-within {
+  flex: 2 1 360px;
+  min-width: 340px;
 }
 
 .o2-search-input-wrap .material-symbols-outlined {

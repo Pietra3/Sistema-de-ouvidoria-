@@ -228,6 +228,9 @@ type TriageItem = {
   flagged?: boolean;
   forMe?: boolean;
   dueToday?: boolean;
+  archivedAs?: "Spam" | "Duplicada";
+  archiveReason?: string;
+  originalProt?: string;
 };
 
 const INITIAL_TRIAGE_ITEMS: TriageItem[] = [
@@ -299,6 +302,20 @@ const INITIAL_TRIAGE_ITEMS: TriageItem[] = [
     prev: "Primeiro contato",
     ident: "***.209.118-**",
   },
+  {
+    ch: "E-mail",
+    channelGroup: "E-mail",
+    when: "há 3 h",
+    prot: "2026-000136",
+    txt: "Oferta promocional automatizada de consultoria externa sem relação com a Ouvidoria.",
+    nat: "Escolha…",
+    cat: "Escolha…",
+    un: "Escolha…",
+    prev: "Primeiro contato",
+    ident: "marketing@exemplo-spam.com",
+    archivedAs: "Spam",
+    archiveReason: "Mensagem promocional automatizada sem relação com a Empresa 1.",
+  },
 ];
 
 export function InternalSystem({
@@ -322,7 +339,7 @@ export function InternalSystem({
   const [selectedTriageProt, setSelectedTriageProt] = useState<string>(INITIAL_TRIAGE_ITEMS[0].prot);
   const [openedTriageProts, setOpenedTriageProts] = useState<string[]>([INITIAL_TRIAGE_ITEMS[0].prot]);
   const [triageQueueFilter, setTriageQueueFilter] = useState<
-    "Tudo" | "Não lidos" | "Com arquivos" | "Com histórico CPF"
+    "Tudo" | "Não lidos" | "Com arquivos" | "Com histórico CPF" | "Arquivadas como spam"
   >("Tudo");
   const [triageFilterMenuOpen, setTriageFilterMenuOpen] = useState(false);
   const [triageSortAsc, setTriageSortAsc] = useState(false);
@@ -343,8 +360,15 @@ export function InternalSystem({
   const [o2UfFilter, setO2UfFilter] = useState("GO");
   const [o2ChannelFilter, setO2ChannelFilter] = useState("Todos");
   const [o2NatureFilter, setO2NatureFilter] = useState("Todas");
+  const [o2StatusFilter, setO2StatusFilter] = useState("Todas");
   const [o2CreatedPeriod, setO2CreatedPeriod] = useState("01/10/2026 – 03/11/2026");
   const [o2ClosedPeriod, setO2ClosedPeriod] = useState("");
+  const [o2DatePickerOpen, setO2DatePickerOpen] = useState<"created" | "closed" | null>(null);
+  const [o2CreatedStart, setO2CreatedStart] = useState("2026-10-01");
+  const [o2CreatedEnd, setO2CreatedEnd] = useState("2026-11-03");
+  const [o2ClosedStart, setO2ClosedStart] = useState("");
+  const [o2ClosedEnd, setO2ClosedEnd] = useState("");
+  const o2FilterBarRef = useRef<HTMLElement | null>(null);
   const [o2SlaAsc, setO2SlaAsc] = useState(true);
   const [o2CheckedProts, setO2CheckedProts] = useState<string[]>([]);
   const [o2BulkAssignee, setO2BulkAssignee] = useState("Ana Paula");
@@ -355,6 +379,11 @@ export function InternalSystem({
   const [o4ResentInvite, setO4ResentInvite] = useState(false);
   const [r1Feedback, setR1Feedback] = useState<string | null>(null);
   const [archiveType, setArchiveType] = useState<"Spam" | "Duplicada">("Spam");
+  const [archiveOriginalProt, setArchiveOriginalProt] = useState("");
+  const [archiveReason, setArchiveReason] = useState("Mensagem sem relação com a Empresa 1.");
+  const [archiveError, setArchiveError] = useState("");
+  const [unarchiveReason, setUnarchiveReason] = useState("");
+  const [unarchiveError, setUnarchiveError] = useState("");
   const [d2Tab, setD2Tab] = useState<"c" | "n" | "h">("c");
   const [d2SelectedEvidence, setD2SelectedEvidence] = useState<string>("mensagens_whatsapp.pdf");
   const [d2CustodyOpen, setD2CustodyOpen] = useState<boolean>(true);
@@ -512,6 +541,47 @@ export function InternalSystem({
     setScreen(firstItem);
   };
 
+  useEffect(() => {
+    if (!o2DatePickerOpen) return;
+    const handlePointerDown = (ev: MouseEvent) => {
+      if (o2FilterBarRef.current && !o2FilterBarRef.current.contains(ev.target as Node)) {
+        setO2DatePickerOpen(null);
+      }
+    };
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setO2DatePickerOpen(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [o2DatePickerOpen]);
+
+  const formatBrDate = (iso: string) => {
+    if (!iso || !iso.includes("-")) return "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  };
+
+  const formatPeriodRange = (startIso: string, endIso: string) => {
+    const s = formatBrDate(startIso);
+    const e = formatBrDate(endIso);
+    if (s && e) return `${s} – ${e}`;
+    return s || e;
+  };
+
+  const hasActiveO2Filter = Boolean(
+    o2TextFilter.trim() ||
+      o2UfFilter !== "Todas" ||
+      o2ChannelFilter !== "Todos" ||
+      o2NatureFilter !== "Todas" ||
+      o2StatusFilter !== "Todas" ||
+      o2CreatedPeriod.trim() ||
+      o2ClosedPeriod.trim()
+  );
+
   const updateTriageField = (prot: string, field: "nat" | "cat" | "un", value: string) => {
     setTriageItems((prev) =>
       prev.map((item) => (item.prot === prot ? { ...item, [field]: value } : item)),
@@ -539,6 +609,10 @@ export function InternalSystem({
   const filteredTriage = triageItems
     .filter((i) => (triageFilter === "Todos" ? true : i.channelGroup === triageFilter))
     .filter((i) => {
+      if (triageQueueFilter === "Arquivadas como spam") {
+        return i.archivedAs === "Spam";
+      }
+      if (i.archivedAs) return false;
       switch (triageQueueFilter) {
         case "Não lidos":
           return !openedTriageProts.includes(i.prot);
@@ -921,6 +995,7 @@ export function InternalSystem({
                                 ["Não lidos", "mark_email_unread"],
                                 ["Com arquivos", "attach_file"],
                                 ["Com histórico CPF", "alternate_email"],
+                                ["Arquivadas como spam", "report"],
                               ] as const
                             ).map(([label, iconName]) => {
                               const active = triageQueueFilter === label;
@@ -1288,41 +1363,66 @@ export function InternalSystem({
                             )}
 
                             <div className="triage-actions">
-                              <button
-                                type="button"
-                                className="button primary compact"
-                                disabled={!ok}
-                                style={!ok ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
-                                title={
-                                  !ok
-                                    ? "Preencha natureza, categoria e unidade"
-                                    : "Confirmar triagem"
-                                }
-                                onClick={() => ok && setScreen("O2")}
-                              >
-                                ✓ Confirmar triagem
-                              </button>
-                              <button
-                                type="button"
-                                className={`button ${selectedTriage.den ? "red" : "secondary"} compact`}
-                                onClick={() => setModal("converter")}
-                              >
-                                Converter em denúncia
-                              </button>
-                              <button
-                                type="button"
-                                className="button secondary compact"
-                                onClick={() => setModal("juntar")}
-                              >
-                                Juntar a protocolo
-                              </button>
-                              <button
-                                type="button"
-                                className="int-ghost-btn"
-                                onClick={() => setModal("arquivar")}
-                              >
-                                Arquivar (spam/duplicada)
-                              </button>
+                              {selectedTriage.archivedAs === "Spam" ? (
+                                <>
+                                  <span className="int-badge red">Arquivada como spam</span>
+                                  <button
+                                    type="button"
+                                    className="button primary compact"
+                                    onClick={() => {
+                                      setUnarchiveReason("");
+                                      setUnarchiveError("");
+                                      setModal("desarquivar");
+                                    }}
+                                  >
+                                    Desarquivar
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="button primary compact"
+                                    disabled={!ok}
+                                    style={!ok ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+                                    title={
+                                      !ok
+                                        ? "Preencha natureza, categoria e unidade"
+                                        : "Confirmar triagem"
+                                    }
+                                    onClick={() => ok && setScreen("O2")}
+                                  >
+                                    ✓ Confirmar triagem
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={`button ${selectedTriage.den ? "red" : "secondary"} compact`}
+                                    onClick={() => setModal("converter")}
+                                  >
+                                    Converter em denúncia
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button secondary compact"
+                                    onClick={() => setModal("juntar")}
+                                  >
+                                    Juntar a protocolo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="int-ghost-btn"
+                                    onClick={() => {
+                                      setArchiveType("Spam");
+                                      setArchiveOriginalProt("");
+                                      setArchiveReason("Mensagem sem relação com a Empresa 1.");
+                                      setArchiveError("");
+                                      setModal("arquivar");
+                                    }}
+                                  >
+                                    Arquivar (spam/duplicada)
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </section>
                         </>
@@ -1363,6 +1463,7 @@ export function InternalSystem({
                 if (o2ClosedPeriod.trim() && r.status !== "Encerrada") return false;
                 if (o2ChannelFilter !== "Todos" && r.ch !== o2ChannelFilter) return false;
                 if (o2NatureFilter !== "Todas" && r.nat !== o2NatureFilter) return false;
+                if (o2StatusFilter !== "Todas" && r.status !== o2StatusFilter) return false;
                 const q = norm(o2TextFilter.trim());
                 if (q && !norm(`${r.prot} ${r.ch} ${r.nat} ${r.cat} ${r.person} ${r.status} ${r.resp}`).includes(q)) {
                   return false;
@@ -1409,7 +1510,7 @@ export function InternalSystem({
                   ))}
                 </div>
 
-                <section className="o2-filter-bar">
+                <section className="o2-filter-bar" ref={o2FilterBarRef}>
                   <div className="o2-search-input-wrap">
                     <span className="material-symbols-outlined">search</span>
                     <input
@@ -1454,49 +1555,194 @@ export function InternalSystem({
                     <option value="Elogio">Natureza: Elogio</option>
                     <option value="Consulta ao Código de Ética">Natureza: Código de Ética</option>
                   </select>
+                  <select
+                    aria-label="Situação"
+                    value={o2StatusFilter}
+                    onChange={(e) => setO2StatusFilter(e.target.value)}
+                  >
+                    <option value="Todas">Situação: Todas</option>
+                    <option value="Em tratamento">Situação: Em tratamento</option>
+                    <option value="Aguardando área">Situação: Aguardando área</option>
+                    <option value="Aguardando manifestante">Situação: Aguardando manifestante</option>
+                    <option value="Minuta recebida">Situação: Minuta recebida</option>
+                    <option value="Encerrada">Situação: Encerrada</option>
+                  </select>
                   <div className="o2-date-input-wrap" title="Período de cadastro">
-                    <span className="material-symbols-outlined">calendar_today</span>
+                    <button
+                      type="button"
+                      className="o2-date-icon-btn"
+                      aria-label="Abrir calendário de cadastro"
+                      onClick={() =>
+                        setO2DatePickerOpen((v) => (v === "created" ? null : "created"))
+                      }
+                    >
+                      <span className="material-symbols-outlined">calendar_today</span>
+                    </button>
                     <input
                       aria-label="Período de cadastro"
                       placeholder="Cadastro: dd/mm – dd/mm"
                       value={o2CreatedPeriod}
+                      onFocus={() => setO2DatePickerOpen("created")}
                       onChange={(e) => setO2CreatedPeriod(e.target.value)}
                     />
+                    {o2DatePickerOpen === "created" && (
+                      <div className="o2-date-popover" role="dialog" aria-label="Período de cadastro">
+                        <div className="o2-date-popover-grid">
+                          <label>
+                            De
+                            <input
+                              type="date"
+                              value={o2CreatedStart}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setO2CreatedStart(val);
+                                setO2CreatedPeriod(formatPeriodRange(val, o2CreatedEnd));
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Até
+                            <input
+                              type="date"
+                              value={o2CreatedEnd}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setO2CreatedEnd(val);
+                                setO2CreatedPeriod(formatPeriodRange(o2CreatedStart, val));
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <div className="o2-date-popover-foot">
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => {
+                              setO2CreatedStart("");
+                              setO2CreatedEnd("");
+                              setO2CreatedPeriod("");
+                              setO2DatePickerOpen(null);
+                            }}
+                          >
+                            Limpar datas
+                          </button>
+                          <button
+                            type="button"
+                            className="button primary compact"
+                            onClick={() => setO2DatePickerOpen(null)}
+                          >
+                            Aplicar
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="o2-date-input-wrap" title="Período de conclusão">
-                    <span className="material-symbols-outlined">event_available</span>
+                    <button
+                      type="button"
+                      className="o2-date-icon-btn"
+                      aria-label="Abrir calendário de conclusão"
+                      onClick={() =>
+                        setO2DatePickerOpen((v) => (v === "closed" ? null : "closed"))
+                      }
+                    >
+                      <span className="material-symbols-outlined">event_available</span>
+                    </button>
                     <input
                       aria-label="Período de conclusão"
                       placeholder="Conclusão: dd/mm – dd/mm"
                       value={o2ClosedPeriod}
+                      onFocus={() => setO2DatePickerOpen("closed")}
                       onChange={(e) => setO2ClosedPeriod(e.target.value)}
                     />
+                    {o2DatePickerOpen === "closed" && (
+                      <div className="o2-date-popover" role="dialog" aria-label="Período de conclusão">
+                        <div className="o2-date-popover-grid">
+                          <label>
+                            De
+                            <input
+                              type="date"
+                              value={o2ClosedStart}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setO2ClosedStart(val);
+                                setO2ClosedPeriod(formatPeriodRange(val, o2ClosedEnd));
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Até
+                            <input
+                              type="date"
+                              value={o2ClosedEnd}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setO2ClosedEnd(val);
+                                setO2ClosedPeriod(formatPeriodRange(o2ClosedStart, val));
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <div className="o2-date-popover-foot">
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => {
+                              setO2ClosedStart("");
+                              setO2ClosedEnd("");
+                              setO2ClosedPeriod("");
+                              setO2DatePickerOpen(null);
+                            }}
+                          >
+                            Limpar datas
+                          </button>
+                          <button
+                            type="button"
+                            className="button primary compact"
+                            onClick={() => setO2DatePickerOpen(null)}
+                          >
+                            Aplicar
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
                     className="button primary compact"
-                    onClick={() => setO2TextFilter((v) => v)}
+                    onClick={() => {
+                      setO2DatePickerOpen(null);
+                      setO2TextFilter((v) => v);
+                    }}
                   >
                     <span className="material-symbols-outlined" style={{ fontSize: "16px", marginRight: "4px" }}>
                       filter_list
                     </span>
                     Filtrar
                   </button>
-                  <button
-                    type="button"
-                    className="button secondary compact"
-                    onClick={() => {
-                      setO2TextFilter("");
-                      setO2UfFilter("GO");
-                      setO2ChannelFilter("Todos");
-                      setO2NatureFilter("Todas");
-                      setO2CreatedPeriod("");
-                      setO2ClosedPeriod("");
-                      setInboxView("Minhas");
-                    }}
-                  >
-                    Limpar
-                  </button>
+                  {hasActiveO2Filter && (
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      onClick={() => {
+                        setO2TextFilter("");
+                        setO2UfFilter("Todas");
+                        setO2ChannelFilter("Todos");
+                        setO2NatureFilter("Todas");
+                        setO2StatusFilter("Todas");
+                        setO2CreatedStart("");
+                        setO2CreatedEnd("");
+                        setO2ClosedStart("");
+                        setO2ClosedEnd("");
+                        setO2CreatedPeriod("");
+                        setO2ClosedPeriod("");
+                        setO2DatePickerOpen(null);
+                        setInboxView("Minhas");
+                      }}
+                    >
+                      Limpar
+                    </button>
+                  )}
                 </section>
 
                 <div className="o2-table-card">
@@ -5340,7 +5586,8 @@ export function InternalSystem({
               <h3>
                 {modal === "notif" && "Notificações"}
                 {modal === "categoria" && "Buscar categoria"}
-                {modal === "arquivar" && "Arquivar · 2026-000135"}
+                {modal === "arquivar" && `Arquivar · ${selectedTriage?.prot ?? "2026-000135"}`}
+                {modal === "desarquivar" && `Desarquivar · ${selectedTriage?.prot ?? ""}`}
                 {modal === "juntar" && "Juntar a outro protocolo"}
                 {modal === "converter" && "Converter em denúncia"}
                 {modal === "minuta" && "Revisar minuta"}
@@ -5426,7 +5673,10 @@ export function InternalSystem({
                     <button
                       type="button"
                       className={archiveType === "Spam" ? "selected" : ""}
-                      onClick={() => setArchiveType("Spam")}
+                      onClick={() => {
+                        setArchiveType("Spam");
+                        setArchiveError("");
+                      }}
                     >
                       <strong>Spam</strong>
                       <span>Sem e-mail nem pesquisa ao cidadão</span>
@@ -5434,20 +5684,68 @@ export function InternalSystem({
                     <button
                       type="button"
                       className={archiveType === "Duplicada" ? "selected" : ""}
-                      onClick={() => setArchiveType("Duplicada")}
+                      onClick={() => {
+                        setArchiveType("Duplicada");
+                        setArchiveError("");
+                      }}
                     >
                       <strong>Duplicada</strong>
                       <span>E-mail com o protocolo original, sem pesquisa</span>
                     </button>
                   </div>
-                  <label>
-                    Protocolo original (se duplicada)
-                    <input placeholder="2026-000000" />
-                  </label>
+                  {archiveType === "Duplicada" && (
+                    <label>
+                      Protocolo original <span className="req-star">*</span>
+                      <input
+                        required
+                        placeholder="Ex.: 2026-000123"
+                        value={archiveOriginalProt}
+                        onChange={(e) => {
+                          setArchiveOriginalProt(e.target.value);
+                          setArchiveError("");
+                        }}
+                      />
+                    </label>
+                  )}
                   <label>
                     Motivo <span className="req-star">*</span>
-                    <textarea rows={2} defaultValue="Mensagem sem relação com a Empresa 1." />
+                    <textarea
+                      rows={2}
+                      required
+                      value={archiveReason}
+                      onChange={(e) => {
+                        setArchiveReason(e.target.value);
+                        setArchiveError("");
+                      }}
+                    />
                   </label>
+                  {archiveError && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{archiveError}</p>
+                  )}
+                </>
+              )}
+
+              {modal === "desarquivar" && (
+                <>
+                  <p style={{ margin: 0, fontSize: "13.5px", color: "#475569" }}>
+                    Esta manifestação foi arquivada como <b>spam</b> e retornará para a fila de triagem.
+                  </p>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      required
+                      placeholder="Informe o motivo para desarquivar esta manifestação…"
+                      value={unarchiveReason}
+                      onChange={(e) => {
+                        setUnarchiveReason(e.target.value);
+                        setUnarchiveError("");
+                      }}
+                    />
+                  </label>
+                  {unarchiveError && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{unarchiveError}</p>
+                  )}
                 </>
               )}
 
@@ -6012,6 +6310,57 @@ export function InternalSystem({
                   className={`button ${modal === "converter" ? "red" : "primary"} compact`}
                   onClick={() => {
                     const m = modal;
+                    if (m === "arquivar") {
+                      if (archiveType === "Duplicada" && !archiveOriginalProt.trim()) {
+                        setArchiveError("Informe o protocolo original para arquivar como duplicada.");
+                        return;
+                      }
+                      if (!archiveReason.trim()) {
+                        setArchiveError("Informe o motivo do arquivamento.");
+                        return;
+                      }
+                      if (selectedTriage) {
+                        setTriageItems((prev) =>
+                          prev.map((item) =>
+                            item.prot === selectedTriage.prot
+                              ? {
+                                  ...item,
+                                  archivedAs: archiveType,
+                                  archiveReason: archiveReason.trim(),
+                                  originalProt:
+                                    archiveType === "Duplicada"
+                                      ? archiveOriginalProt.trim()
+                                      : undefined,
+                                }
+                              : item
+                          )
+                        );
+                      }
+                      setModal(null);
+                      return;
+                    }
+                    if (m === "desarquivar") {
+                      if (!unarchiveReason.trim()) {
+                        setUnarchiveError("Informe a justificativa obrigatória para desarquivar.");
+                        return;
+                      }
+                      if (selectedTriage) {
+                        setTriageItems((prev) =>
+                          prev.map((item) =>
+                            item.prot === selectedTriage.prot
+                              ? {
+                                  ...item,
+                                  archivedAs: undefined,
+                                  archiveReason: undefined,
+                                  originalProt: undefined,
+                                }
+                              : item
+                          )
+                        );
+                      }
+                      setModal(null);
+                      return;
+                    }
                     setModal(null);
                     if (m === "converter") {
                       setRole("etica");
