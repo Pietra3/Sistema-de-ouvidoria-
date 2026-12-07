@@ -6068,6 +6068,11 @@ button.o3-cpf-row:hover {
   background: var(--green);
 }
 
+.adm-toggle:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .adm-toggle.on::after {
   transform: translateX(20px);
 }
@@ -9310,6 +9315,7 @@ button.o3-cpf-row:hover {
 
 /* ================= A3 DESENHO DO FLUXO ================= */
 .a3-flow-shell,
+.a3-editor-stack,
 .a3-editor-main {
   display: flex;
   flex-direction: column;
@@ -9317,60 +9323,79 @@ button.o3-cpf-row:hover {
   min-width: 0;
 }
 
-.a3-editor-layout {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+.a3-chevron-scroll {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 2px;
 }
 
-.a3-flow-steps {
+.a3-chevron-bar {
   display: flex;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 6px;
-  margin-top: 0;
-  position: sticky;
-  top: 16px;
-}
-
-.a3-flow-steps .adm-flow-step-wrap {
-  display: flex;
-  flex-direction: column;
   align-items: stretch;
   width: 100%;
-  flex: none;
-  min-width: 0;
-  gap: 6px;
+  min-width: 820px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  background: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
-.a3-flow-steps .adm-flow-arrow {
+.a3-chevron-step {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+  border: none;
+  background: #ffffff;
+  color: #1e293b;
+  padding: 10px 18px 10px 26px;
+  margin-left: -12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  line-height: 1;
-  font-size: 14px;
+  gap: 2px;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 14px 50%);
+  transition: background-color 0.15s, color 0.15s;
 }
 
-.a3-flow-steps .adm-flow-step {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 14px;
+.a3-chevron-step:first-child {
+  margin-left: 0;
+  padding-left: 16px;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
 }
 
-.a3-flow-steps .adm-flow-step b {
-  font-size: 13.5px;
+.a3-chevron-step:last-child {
+  padding-right: 16px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 14px 50%);
+}
+
+.a3-chevron-step:hover:not(.active) {
+  background: #f8fafc;
+}
+
+.a3-chevron-step.active {
+  background: var(--green);
+  color: #ffffff;
+}
+
+.a3-chevron-step b {
+  font-size: 13px;
   line-height: 1.25;
+  font-weight: 700;
 }
 
-.a3-flow-steps .adm-flow-step span {
-  font-size: 11.5px;
-  font-weight: 500;
+.a3-chevron-step span {
+  font-size: 11px;
+  line-height: 1.25;
   color: #64748b;
-  line-height: 1.3;
+  font-weight: 500;
 }
 
-.a3-flow-steps .adm-flow-step.active span {
-  color: var(--green);
+.a3-chevron-step.active span {
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .a3-flow-toolbar {
@@ -9381,6 +9406,7 @@ button.o3-cpf-row:hover {
 
 .a3-flow-selects {
   display: flex;
+  align-items: flex-end;
   gap: 14px;
   flex-wrap: wrap;
 }
@@ -9394,10 +9420,209 @@ button.o3-cpf-row:hover {
   font-weight: 600;
 }
 
+.a3-flow-field select {
+  margin-top: 0;
+  height: 44px;
+  min-height: 44px;
+}
+
 .a3-flow-label-row {
   display: inline-flex;
   align-items: center;
+  min-height: 22px;
   gap: 8px;
+}
+
+.a3-flow-toolbar .button-row {
+  min-height: 44px;
+  align-items: center;
+  margin-top: 0;
+}
+
+.a3-ver-pill-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.a3-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 13px;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.a3-ver-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #059669;
+  flex-shrink: 0;
+}
+
+.a3-ver-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.a3-ver-muted {
+  color: #64748b;
+  font-weight: 400;
+}
+
+.a3-ver-arrow {
+  color: #94a3b8;
+  margin: 0 2px;
+}
+
+.a3-ver-sep {
+  width: 1px;
+  height: 18px;
+  background: #e2e8f0;
+  margin: 0 2px;
+}
+
+.a3-ver-diff-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--green);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.a3-ver-diff-btn:hover {
+  opacity: 0.85;
+}
+
+.a3-ver-chev {
+  font-size: 18px;
+  color: #64748b;
+  transition: transform 0.15s ease;
+}
+
+.a3-ver-diff-btn.open .a3-ver-chev {
+  transform: rotate(180deg);
+}
+
+.a3-diff-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 45;
+  width: min(480px, 90vw);
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.a3-diff-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eef1f0;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.a3-diff-popover-close {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.a3-diff-popover-close:hover {
+  color: #0f172a;
+}
+
+.a3-valid-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+.a3-valid-toast-close {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 2px;
+  margin-left: 4px;
+  cursor: pointer;
+}
+
+.a3-valid-toast-close:hover {
+  color: #0f172a;
+}
+
+.a3-validate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.a3-btn-validated {
+  background: #e2f2eb;
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.a3-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(14, 74, 59, 0.25);
+  border-top-color: var(--green);
+  animation: a3Spin 0.65s linear infinite;
+  display: inline-block;
+}
+
+@keyframes a3Spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .a3-btn-pressed {
@@ -9433,11 +9658,76 @@ button.o3-cpf-row:hover {
   border-color: #fcd34d;
 }
 
-.a3-split-grid {
-  display: grid;
-  grid-template-columns: minmax(340px, 1fr) minmax(520px, 1.65fr);
-  gap: 16px;
-  align-items: start;
+.a3-phases-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+}
+
+.a3-phases-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.a3-phases-bar-label {
+  font-size: 13px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.a3-phases-bar-label b {
+  color: #0f172a;
+}
+
+.a3-active-phases-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.a3-active-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.a3-active-phase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.a3-manage-phases-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  border-color: var(--green);
+  color: var(--green);
+  background: #f0f9f4;
+}
+
+.a3-manage-phases-btn:hover {
+  background: #e2f2eb;
+}
+
+.a3-phases-modal {
+  width: min(680px, 100%);
 }
 
 .a3-card {
@@ -9775,14 +10065,6 @@ button.o3-cpf-row:hover {
 }
 
 @media (max-width: 1100px) {
-  .a3-editor-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .a3-flow-steps {
-    position: static;
-  }
-
   .a3-split-grid {
     grid-template-columns: 1fr;
   }

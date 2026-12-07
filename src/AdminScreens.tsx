@@ -729,9 +729,43 @@ export function AdminScreens({
     createInitialA3PublishedBase(createInitialA3FlowConfig())
   );
   const [a3Config, setA3Config] = useState<A3FlowConfig>(() => createInitialA3FlowConfig());
-  const [a3ValidationState, setA3ValidationState] = useState<"ok" | "erro" | null>(null);
+  const [a3ValidationState, setA3ValidationState] = useState<"loading" | "ok" | "erro" | null>(null);
+  const [a3ValidToastOpen, setA3ValidToastOpen] = useState<boolean>(false);
   const [a3ShowDiff, setA3ShowDiff] = useState<boolean>(false);
+  const a3ValidateTimerRef = useRef<number | null>(null);
+  const a3ValidToastTimerRef = useRef<number | null>(null);
+  const a3DiffWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (a3ValidateTimerRef.current !== null) {
+        window.clearTimeout(a3ValidateTimerRef.current);
+      }
+      if (a3ValidToastTimerRef.current !== null) {
+        window.clearTimeout(a3ValidToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!a3ShowDiff) return;
+    const handlePointerDown = (ev: MouseEvent) => {
+      if (a3DiffWrapRef.current && !a3DiffWrapRef.current.contains(ev.target as Node)) {
+        setA3ShowDiff(false);
+      }
+    };
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setA3ShowDiff(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [a3ShowDiff]);
   const [a3AddPhaseOpen, setA3AddPhaseOpen] = useState<boolean>(false);
+  const [a3PhasesModalOpen, setA3PhasesModalOpen] = useState<boolean>(false);
   const [a3AddTransitionOpen, setA3AddTransitionOpen] = useState<boolean>(false);
   const [a3NewFrom, setA3NewFrom] = useState<string>("");
   const [a3NewTo, setA3NewTo] = useState<string>("");
@@ -3502,6 +3536,14 @@ export function AdminScreens({
     const nextOrDraftVersion = a3DraftVersion ?? a3PublishedVersion + 1;
 
     const updateA3Config = (mutator: (draft: A3FlowConfig) => void) => {
+      if (a3ValidateTimerRef.current !== null) {
+        window.clearTimeout(a3ValidateTimerRef.current);
+        a3ValidateTimerRef.current = null;
+      }
+      if (a3ValidToastTimerRef.current !== null) {
+        window.clearTimeout(a3ValidToastTimerRef.current);
+        a3ValidToastTimerRef.current = null;
+      }
       setA3Config((prev) => {
         const next = cloneA3Config(prev);
         mutator(next);
@@ -3511,6 +3553,7 @@ export function AdminScreens({
         setA3DraftVersion(a3PublishedVersion + 1);
       }
       setA3ValidationState(null);
+      setA3ValidToastOpen(false);
       setA3StatusMsg("");
     };
 
@@ -3585,7 +3628,7 @@ export function AdminScreens({
             <div className="int-toolbar a3-flow-toolbar">
               <div className="a3-flow-selects">
                 <label className="a3-flow-field">
-                  Fluxo
+                  <span className="a3-flow-label-row">Fluxo</span>
                   <select
                     value={a3FlowType}
                     onChange={(e) => {
@@ -3624,30 +3667,125 @@ export function AdminScreens({
 
               {showEditor && (
                 <div className="button-row" style={{ alignItems: "center" }}>
-                  <span className="int-badge green">Publicada: versão {a3PublishedVersion}</span>
-                  {a3DraftVersion !== null ? (
-                    <span className="int-badge">Rascunho: versão {a3DraftVersion}</span>
-                  ) : (
-                    <span className="int-badge">Sem rascunho</span>
-                  )}
+                  <div className="a3-ver-pill-wrap" ref={a3DiffWrapRef}>
+                    <div className="a3-ver-pill">
+                      <span className="a3-ver-dot" aria-hidden="true" />
+                      <span className="a3-ver-text">
+                        <strong>v{a3PublishedVersion}</strong>{" "}
+                        <span className="a3-ver-muted">publicada</span>
+                        {a3DraftVersion !== null ? (
+                          <>
+                            <span className="a3-ver-arrow" aria-hidden="true">→</span>
+                            <strong>v{a3DraftVersion}</strong>{" "}
+                            <span className="a3-ver-muted">rascunho</span>
+                          </>
+                        ) : (
+                          <span className="a3-ver-muted"> · sem rascunho</span>
+                        )}
+                      </span>
+                      <span className="a3-ver-sep" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className={`a3-ver-diff-btn ${a3ShowDiff ? "open" : ""}`}
+                        aria-expanded={a3ShowDiff}
+                        onClick={() => setA3ShowDiff((v) => !v)}
+                      >
+                        <span>
+                          {diffs.length === 0
+                            ? "sem alterações"
+                            : diffs.length === 1
+                              ? "1 alteração"
+                              : `${diffs.length} alterações`}
+                        </span>
+                        <span className="material-symbols-outlined a3-ver-chev" aria-hidden="true">
+                          expand_more
+                        </span>
+                      </button>
+                    </div>
+
+                    {a3ShowDiff && (
+                      <div className="int-card a3-diff-popover" role="dialog" aria-label="Diferença entre versões">
+                        <div className="a3-diff-popover-head">
+                          <strong>
+                            Diferença: versão {a3PublishedVersion} → {nextOrDraftVersion}
+                          </strong>
+                          <button
+                            type="button"
+                            className="a3-diff-popover-close"
+                            aria-label="Fechar diferenças"
+                            onClick={() => setA3ShowDiff(false)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {diffs.length > 0 ? (
+                          <div className="a3-diff-list">
+                            {diffs.map((d, idx) => (
+                              <div className="a3-diff-item" key={idx}>
+                                <span
+                                  className={`a3-tag ${
+                                    d.tipo === "Entrou" ? "in" : d.tipo === "Saiu" ? "out" : "mod"
+                                  }`}
+                                >
+                                  {d.tipo}
+                                </span>
+                                <span>{d.txt}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="a3-muted" style={{ margin: 0 }}>
+                            Nada mudou em relação à versão {a3PublishedVersion}.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    className={`button secondary compact ${a3ShowDiff ? "a3-btn-pressed" : ""}`}
-                    aria-pressed={a3ShowDiff}
-                    onClick={() => setA3ShowDiff((v) => !v)}
-                  >
-                    Ver diferença
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary compact"
-                    disabled={a3DraftVersion === null}
+                    className={`button secondary compact a3-validate-btn ${
+                      a3ValidationState === "ok" ? "a3-btn-validated" : ""
+                    }`}
+                    disabled={a3DraftVersion === null || a3ValidationState === "loading"}
                     onClick={() => {
-                      setA3ValidationState(validationErrors.length ? "erro" : "ok");
+                      if (a3ValidateTimerRef.current !== null) {
+                        window.clearTimeout(a3ValidateTimerRef.current);
+                      }
+                      if (a3ValidToastTimerRef.current !== null) {
+                        window.clearTimeout(a3ValidToastTimerRef.current);
+                      }
+                      setA3ValidToastOpen(false);
+                      setA3ValidationState("loading");
                       setA3StatusMsg("");
+                      const hasErrors = validationErrors.length > 0;
+                      a3ValidateTimerRef.current = window.setTimeout(() => {
+                        a3ValidateTimerRef.current = null;
+                        setA3ValidationState(hasErrors ? "erro" : "ok");
+                        if (!hasErrors) {
+                          setA3ValidToastOpen(true);
+                          a3ValidToastTimerRef.current = window.setTimeout(() => {
+                            a3ValidToastTimerRef.current = null;
+                            setA3ValidToastOpen(false);
+                          }, 4000);
+                        }
+                      }, 650);
                     }}
                   >
-                    Validar
+                    {a3ValidationState === "loading" ? (
+                      <>
+                        Validar
+                        <span className="a3-spinner" aria-hidden="true" />
+                      </>
+                    ) : a3ValidationState === "ok" ? (
+                      <>
+                        <span className="material-symbols-outlined" style={{ fontSize: "16px" }} aria-hidden="true">
+                          check
+                        </span>
+                        Validado
+                      </>
+                    ) : (
+                      "Validar"
+                    )}
                   </button>
                   <button
                     type="button"
@@ -3715,23 +3853,24 @@ export function AdminScreens({
             )}
 
             {showEditor && (
-              <div className="a3-editor-layout">
-                <div className="adm-flow-row a3-flow-steps" role="list" aria-label="Status do fluxo">
-                  {A3_STATUSES.map((s, idx) => {
-                    const cat =
-                      s.id === "tratamento" || s.id === "minuta" ? A3_PHASE_CATALOG[s.id] : null;
-                    const infoText = s.calc
-                      ? "calculado"
-                      : cat
-                        ? `${cat.filter((f) => a3Config.fases[s.id as A3PhaseStatusId][f]?.on).length} de ${cat.length} fases`
-                        : "sem fases";
-                    const isSelected = a3SelectedStatus === s.id;
-                    return (
-                      <div className="adm-flow-step-wrap" key={s.id} role="listitem">
-                        {idx > 0 && <span className="adm-flow-arrow" aria-hidden="true">↓</span>}
+              <div className="a3-editor-stack">
+                <div className="a3-chevron-scroll">
+                  <div className="a3-chevron-bar" role="list" aria-label="Status do fluxo">
+                    {A3_STATUSES.map((s) => {
+                      const cat =
+                        s.id === "tratamento" || s.id === "minuta" ? A3_PHASE_CATALOG[s.id] : null;
+                      const infoText = s.calc
+                        ? "calculado"
+                        : cat
+                          ? `${cat.filter((f) => a3Config.fases[s.id as A3PhaseStatusId][f]?.on).length} de ${cat.length} fases`
+                          : "sem fases";
+                      const isSelected = a3SelectedStatus === s.id;
+                      return (
                         <button
+                          key={s.id}
                           type="button"
-                          className={isSelected ? "adm-flow-step active" : "adm-flow-step"}
+                          role="listitem"
+                          className={`a3-chevron-step ${isSelected ? "active" : ""}`}
                           aria-pressed={isSelected}
                           onClick={() => {
                             setA3SelectedStatus(s.id);
@@ -3744,110 +3883,49 @@ export function AdminScreens({
                           <b>{s.nome}</b>
                           <span>etapa: {s.etapa} · {infoText}</span>
                         </button>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="a3-editor-main">
                 {phaseStatusId && (
-                  <div className="a3-split-grid">
-                    <section className="int-card a3-card" aria-label="Fases do status">
-                      <div className="a3-card-head">
-                        <div>
-                          <h3 style={{ margin: 0 }}>Fases em {selectedStatusObj.nome}</h3>
-                          <p className="a3-muted">
-                            Catálogo fixo no código. Ligue as que esta natureza usa.
-                          </p>
+                  <>
+                    <section className="int-card a3-phases-bar" aria-label="Resumo das fases do status">
+                      <div className="a3-phases-bar-left">
+                        <span className="a3-phases-bar-label">
+                          Fases ativas em <b>{selectedStatusObj.nome}</b>:
+                        </span>
+                        <div className="a3-active-phases-list">
+                          {enabledPhases.map((f) => {
+                            const customLabel = a3Config.fases[phaseStatusId][f]?.rot?.trim();
+                            return (
+                              <span className="a3-active-phase-pill" key={f}>
+                                <span className="a3-active-phase-dot" />
+                                {customLabel || f}
+                              </span>
+                            );
+                          })}
                         </div>
-                        <button
-                          type="button"
-                          className="button secondary compact"
-                          disabled={disabledPhases.length === 0}
-                          onClick={() => setA3AddPhaseOpen((v) => !v)}
-                        >
-                          + Fase
-                        </button>
                       </div>
-
-                      {a3AddPhaseOpen && disabledPhases.length > 0 && (
-                        <div className="a3-inline-drawer">
-                          <span className="a3-muted">Ligar uma fase do catálogo:</span>
-                          <div className="a3-chip-group">
-                            {disabledPhases.map((f) => (
-                              <button
-                                key={f}
-                                type="button"
-                                className="a3-chip"
-                                onClick={() => {
-                                  updateA3Config((draft) => {
-                                    draft.fases[phaseStatusId][f].on = true;
-                                  });
-                                  setA3AddPhaseOpen(false);
-                                }}
-                              >
-                                {f}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="a3-phase-list">
-                        {phaseCatalog.map((f, i) => {
-                          const ph = a3Config.fases[phaseStatusId][f];
-                          const isInitial = i === 0;
-                          return (
-                            <div className="a3-phase-row" key={f}>
-                              <button
-                                type="button"
-                                className={`a3-switch ${ph.on ? "on" : ""}`}
-                                disabled={isInitial}
-                                aria-pressed={ph.on}
-                                aria-label={`${ph.on ? "Desligar" : "Ligar"} ${f}`}
-                                onClick={() =>
-                                  updateA3Config((draft) => {
-                                    draft.fases[phaseStatusId][f].on = !ph.on;
-                                  })
-                                }
-                              >
-                                <span className="a3-switch-dot" />
-                                {ph.on ? "Ligada" : "Desligada"}
-                              </button>
-                              <div className="a3-phase-meta">
-                                <strong>{f}</strong>
-                                {isInitial && <span className="a3-muted">fase inicial do status</span>}
-                              </div>
-                              <input
-                                type="text"
-                                className="a3-phase-input"
-                                value={ph.rot}
-                                placeholder="Rótulo na tela"
-                                aria-label={`Rótulo de ${f}`}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  updateA3Config((draft) => {
-                                    draft.fases[phaseStatusId][f].rot = val;
-                                  });
-                                }}
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <button
+                        type="button"
+                        className="button secondary compact a3-manage-phases-btn"
+                        onClick={() => {
+                          setA3AddPhaseOpen(false);
+                          setA3PhasesModalOpen(true);
+                        }}
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: "17px" }}>
+                          tune
+                        </span>
+                        Gerenciar fases ({enabledPhases.length}/{phaseCatalog.length})
+                      </button>
                     </section>
 
                     <section className="int-card a3-card" aria-label="Transições entre fases">
-                      <div className="a3-card-head">
-                        <div>
-                          <h3 style={{ margin: 0 }}>
-                            Transições entre fases{" "}
-                            <span className="a3-mono-inline">AVANCAR_FASE</span>
-                          </h3>
-                          <p className="a3-muted">
-                            Pode pular e voltar. Sem perfil marcado, Operador, Gestor e Administrador podem fazer.
-                          </p>
-                        </div>
+                      <div className="a3-card-head" style={{ alignItems: "center" }}>
+                        <h3 style={{ margin: 0 }}>Transições entre fases</h3>
                         <button
                           type="button"
                           className="button secondary compact"
@@ -4023,102 +4101,21 @@ export function AdminScreens({
                         </div>
                       </div>
                     </section>
-                  </div>
+                  </>
                 )}
 
                 {selectedStatusObj.calc && (
                   <div className="int-card a3-note-card">
-                    {selectedStatusObj.nome} é calculado pelo sistema (RN-17) e não tem fases para configurar. Os eventos abaixo são fixos.
+                    {selectedStatusObj.nome} é calculado pelo sistema (RN-17) e não tem fases para configurar.
                   </div>
                 )}
 
                 {!phaseStatusId && !selectedStatusObj.calc && (
                   <div className="int-card a3-note-card">
-                    {selectedStatusObj.nome} não tem fases no catálogo. Só os eventos abaixo, que são fixos; os opcionais podem ser desligados.
+                    {selectedStatusObj.nome} não tem fases no catálogo.
                   </div>
                 )}
-
-                <section className="int-card a3-card" aria-label="Eventos fixos do status">
-                  <div>
-                    <div className="a3-card-title-row">
-                      <h3 style={{ margin: 0 }}>Eventos de {selectedStatusObj.nome}</h3>
-                      <span className="int-badge">fixos no código</span>
-                    </div>
-                    <p className="a3-muted">
-                      Status, eventos e condições não mudam. Aqui se escolhe a ação automática de uma lista fixa e se desliga um evento opcional.
-                    </p>
-                  </div>
-
-                  {statusEvents.length > 0 ? (
-                    <div className="a3-scroll-x">
-                      <div className="a3-events-table">
-                        <div className="a3-ev-row head">
-                          <span>Evento</span>
-                          <span>Para</span>
-                          <span>Condição</span>
-                          <span>Ação automática</span>
-                          <span>Situação</span>
-                        </div>
-                        {statusEvents.map((e) => {
-                          const key = `${e.st}:${e.ev}`;
-                          const isOn = !e.opcional || !!a3Config.opc[e.ev];
-                          return (
-                            <div className={`a3-ev-row ${isOn ? "" : "off"}`} key={key}>
-                              <span className="protocol-number">{e.ev}</span>
-                              <span>{e.para}</span>
-                              <span>{e.cond}</span>
-                              <select
-                                value={a3Config.acoes[key]}
-                                aria-label={`Ação automática de ${e.ev}`}
-                                disabled={!isOn}
-                                onChange={(ev) => {
-                                  const val = ev.target.value;
-                                  updateA3Config((draft) => {
-                                    draft.acoes[key] = val;
-                                  });
-                                }}
-                              >
-                                {A3_ACTIONS.map((act) => (
-                                  <option key={act} value={act}>
-                                    {act}
-                                  </option>
-                                ))}
-                              </select>
-                              <div>
-                                {e.opcional ? (
-                                  <button
-                                    type="button"
-                                    className={`a3-switch ${isOn ? "on" : ""}`}
-                                    aria-pressed={isOn}
-                                    onClick={() =>
-                                      updateA3Config((draft) => {
-                                        draft.opc[e.ev] = !isOn;
-                                      })
-                                    }
-                                  >
-                                    <span className="a3-switch-dot" />
-                                    {isOn ? "Ligado" : "Desligado"}
-                                  </button>
-                                ) : (
-                                  <span className="a3-muted">obrigatório</span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="a3-muted">Status final, sem eventos de saída.</p>
-                  )}
-                </section>
                 </div>
-              </div>
-            )}
-
-            {a3ValidationState === "ok" && (
-              <div role="status" className="int-card a3-validation-ok">
-                <b>Rascunho válido.</b> Pode publicar a versão {nextOrDraftVersion}.
               </div>
             )}
 
@@ -4135,34 +4132,6 @@ export function AdminScreens({
               </div>
             )}
 
-            {showEditor && a3ShowDiff && (
-              <section className="int-card a3-card" aria-label="Diferença entre versões">
-                <h3 style={{ margin: 0 }}>
-                  Diferença: versão {a3PublishedVersion} → {nextOrDraftVersion}
-                </h3>
-                {diffs.length > 0 ? (
-                  <div className="a3-diff-list">
-                    {diffs.map((d, idx) => (
-                      <div className="a3-diff-item" key={idx}>
-                        <span
-                          className={`a3-tag ${
-                            d.tipo === "Entrou" ? "in" : d.tipo === "Saiu" ? "out" : "mod"
-                          }`}
-                        >
-                          {d.tipo}
-                        </span>
-                        <span>{d.txt}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="a3-muted">
-                    Nada mudou em relação à versão {a3PublishedVersion}.
-                  </p>
-                )}
-              </section>
-            )}
-
             <div className="info">
               <img src="/assets/info.svg" alt="" />
               <span>
@@ -4170,6 +4139,145 @@ export function AdminScreens({
                 Aguardando área; todas devolveram → Minuta recebida; senão → Em tratamento.
               </span>
             </div>
+
+            {a3ValidToastOpen && a3ValidationState === "ok" && (
+              <div role="status" className="a3-valid-toast">
+                <span
+                  className="material-symbols-outlined"
+                  style={{ fontSize: "20px", color: "var(--green)", flexShrink: 0 }}
+                  aria-hidden="true"
+                >
+                  check_circle
+                </span>
+                <span>
+                  <b>Rascunho válido.</b> Pode publicar a versão {nextOrDraftVersion}.
+                </span>
+                <button
+                  type="button"
+                  className="a3-valid-toast-close"
+                  aria-label="Fechar notificação"
+                  onClick={() => setA3ValidToastOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
+            {a3PhasesModalOpen && phaseStatusId && (
+              <div
+                className="int-modal-overlay"
+                role="presentation"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setA3PhasesModalOpen(false);
+                }}
+              >
+                <div
+                  className="int-modal a3-phases-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="a3-phases-modal-title"
+                >
+                  <div className="int-modal-head">
+                    <h3 id="a3-phases-modal-title">Fases em {selectedStatusObj.nome}</h3>
+                    <button
+                      type="button"
+                      className="int-modal-close"
+                      aria-label="Fechar"
+                      onClick={() => setA3PhasesModalOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div className="int-modal-body">
+                    <div className="a3-card-head">
+                      <p className="a3-muted" style={{ margin: 0 }}>
+                        Catálogo fixo no código. Ligue as que esta natureza usa e personalize o rótulo na tela.
+                      </p>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        disabled={disabledPhases.length === 0}
+                        onClick={() => setA3AddPhaseOpen((v) => !v)}
+                      >
+                        + Fase
+                      </button>
+                    </div>
+
+                    {a3AddPhaseOpen && disabledPhases.length > 0 && (
+                      <div className="a3-inline-drawer">
+                        <span className="a3-muted">Ligar uma fase do catálogo:</span>
+                        <div className="a3-chip-group">
+                          {disabledPhases.map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              className="a3-chip"
+                              onClick={() => {
+                                updateA3Config((draft) => {
+                                  draft.fases[phaseStatusId][f].on = true;
+                                });
+                                setA3AddPhaseOpen(false);
+                              }}
+                            >
+                              {f}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="a3-phase-list">
+                      {phaseCatalog.map((f, i) => {
+                        const ph = a3Config.fases[phaseStatusId][f];
+                        const isInitial = i === 0;
+                        return (
+                          <div className="a3-phase-row" key={f}>
+                            <button
+                              type="button"
+                              className={`adm-toggle ${ph.on ? "on" : ""}`}
+                              disabled={isInitial}
+                              aria-pressed={ph.on}
+                              aria-label={`${ph.on ? "Desligar" : "Ligar"} ${f}`}
+                              onClick={() =>
+                                updateA3Config((draft) => {
+                                  draft.fases[phaseStatusId][f].on = !ph.on;
+                                })
+                              }
+                            />
+                            <div className="a3-phase-meta">
+                              <strong>{f}</strong>
+                              {isInitial && <span className="a3-muted">fase inicial do status</span>}
+                            </div>
+                            <input
+                              type="text"
+                              className="a3-phase-input"
+                              value={ph.rot}
+                              placeholder="Rótulo na tela"
+                              aria-label={`Rótulo de ${f}`}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateA3Config((draft) => {
+                                  draft.fases[phaseStatusId][f].rot = val;
+                                });
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="int-modal-foot">
+                    <button
+                      type="button"
+                      className="button primary compact"
+                      onClick={() => setA3PhasesModalOpen(false)}
+                    >
+                      Concluir
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
