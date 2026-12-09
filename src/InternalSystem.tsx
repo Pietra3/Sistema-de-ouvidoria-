@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AdminScreens } from "./AdminScreens";
 import { TablePagination } from "./TablePagination";
+import { RichTextEditor } from "./RichTextEditor";
 
 type RoleKey =
   | "operador"
@@ -191,14 +192,21 @@ const ENABLED_SCREENS = new Set<string>([
   "O2", // Caixa de entrada
   "O3", // Registrar atendimento
   "O4", // Tratamento da manifestação (detalhe do protocolo)
+  "O5", // Melhorias e planos de ação
   "G3", // Anexos bloqueados
   "A1", // Organização e filas
   "A2", // Formulários e classificação
   "A3", // Fluxos e prazos
+  "A4", // Textos e notificações
+  "A5", // Segurança e privacidade
   "D1", // Caixa de denúncias
   "D2", // Caso de denúncia
   "D3", // Resultado da apuração
   "D4", // Revelação de identidade
+  "R1", // Demanda aberta (Resposta da área)
+  "R2", // Minhas demandas
+  "G1", // Trilha de auditoria (só o Auditor)
+  "G2", // Alertas de segurança
 ]);
 
 const isScreenEnabled = (id: string) => ENABLED_SCREENS.has(id);
@@ -349,7 +357,7 @@ export function InternalSystem({
   const [o4MoreOpen, setO4MoreOpen] = useState(false);
   const [o4TimelineFilter, setO4TimelineFilter] = useState<"tudo" | "comunicacao">("tudo");
   const [o4AudioPlaying, setO4AudioPlaying] = useState(false);
-  const [o3Channel, setO3Channel] = useState("Telefone · Central de Relacionamento 0800");
+  const [o3Channel, setO3Channel] = useState("Telefone");
   const [o3Anon, setO3Anon] = useState(false);
   const [o3Cpf, setO3Cpf] = useState("315.207.664-08");
   const [o3Relato, setO3Relato] = useState(
@@ -378,6 +386,124 @@ export function InternalSystem({
   ]);
   const [o4ResentInvite, setO4ResentInvite] = useState(false);
   const [r1Feedback, setR1Feedback] = useState<string | null>(null);
+  const [r1DemandState, setR1DemandState] = useState<"aberta" | "cancelada" | "vencida">("aberta");
+  const [r1AccessKind, setR1AccessKind] = useState<"Interlocutor" | "Temporário">("Interlocutor");
+  const [r1SelectedProt, setR1SelectedProt] = useState<string>("2026-000123");
+  const [r1Attachments, setR1Attachments] = useState<Array<{ name: string; size: string }>>([
+    { name: "conciliacao_outubro.pdf", size: "310 KB" },
+  ]);
+  const [r1MinutaHtml, setR1MinutaHtml] = useState<string>(
+    "Confirmamos a vaga da manifestante na turma Empretec de <strong>18 a 23/11</strong>. O pagamento foi localizado: o boleto foi compensado em 03/10 na conta do convênio e já foi conciliado. A confirmação foi reenviada para carla.mendes@gmail.com hoje."
+  );
+  const [o4MinutaHtml, setO4MinutaHtml] = useState<string>(
+    "<p>Olá, Carla.</p><p>A Unidade de Capacitação da Empresa 1/GO confirmou que sua vaga na turma Empretec de 18 a 23/11 foi garantida. O valor não será cobrado de novo e a confirmação foi enviada para o seu e-mail.</p><p>Pedimos desculpas pela demora no retorno da Central.</p><p>Ouvidoria Empresa 1/GO</p>"
+  );
+  const [o4FinalResponseHtml, setO4FinalResponseHtml] = useState<string>(
+    "<p>Prezada Carla, confirmamos a sua vaga na turma de 18 a 23/11 e o comprovante de matrícula já está disponível.</p>"
+  );
+  const [o4EmailHtml, setO4EmailHtml] = useState<string>("");
+  const [o4Improvement, setO4Improvement] = useState<{
+    tipo: "Pontual" | "Estruturante";
+    tema: string;
+    descricao: string;
+  } | null>(null);
+  const [o4ImprovTipo, setO4ImprovTipo] = useState<"Pontual" | "Estruturante">("Estruturante");
+  const [o4ImprovTema, setO4ImprovTema] = useState<string>("Confirmação de inscrição");
+  const [o4ImprovDesc, setO4ImprovDesc] = useState<string>("");
+  const [o4ImprovErr, setO4ImprovErr] = useState<string>("");
+  const [o5MarkedItems, setO5MarkedItems] = useState<
+    Array<{
+      prot: string;
+      tipo: "Pontual" | "Estruturante";
+      tema: string;
+      descricao: string;
+      unidade: string;
+      plano: string;
+      marcadaEm: string;
+    }>
+  >([
+    {
+      prot: "2026-000123",
+      tipo: "Estruturante",
+      tema: "Confirmação de inscrição",
+      descricao: "Atraso no envio automático de confirmação após compensação do boleto.",
+      unidade: "Empresa 1/GO",
+      plano: "Confirmar inscrição em até 48 h",
+      marcadaEm: "03/11/2026",
+    },
+    {
+      prot: "2026-000087",
+      tipo: "Estruturante",
+      tema: "Confirmação de inscrição",
+      descricao: "Cliente pagou inscrição e não recebeu e-mail de confirmação.",
+      unidade: "Empresa 1/GO",
+      plano: "Confirmar inscrição em até 48 h",
+      marcadaEm: "20/10/2026",
+    },
+    {
+      prot: "2026-000064",
+      tipo: "Pontual",
+      tema: "Turma lotada",
+      descricao: "Falta de orientação padrão na Central quando a turma está cheia.",
+      unidade: "Empresa 1/GO",
+      plano: "Roteiro da Central para turmas lotadas",
+      marcadaEm: "08/10/2026",
+    },
+  ]);
+  const [o5ActionPlans, setO5ActionPlans] = useState<
+    Array<{
+      id: string;
+      acao: string;
+      status: "Não iniciado" | "Em andamento" | "Concluído";
+      tipo: "Pontual" | "Estruturante";
+      tema: string;
+      responsavel: string;
+      prazo: string;
+      manifestacoes: string[];
+      progresso: string;
+    }>
+  >([
+    {
+      id: "plan-1",
+      acao: "Confirmar inscrição em até 48 h",
+      status: "Em andamento",
+      tipo: "Estruturante",
+      tema: "Capacitação",
+      responsavel: "Juliana Prado · Capacitação GO",
+      prazo: "15/12/2026",
+      manifestacoes: ["2026-000123", "2026-000087"],
+      progresso: "60%",
+    },
+    {
+      id: "plan-2",
+      acao: "Roteiro da Central para turmas lotadas",
+      status: "Concluído",
+      tipo: "Pontual",
+      tema: "Atendimento",
+      responsavel: "Central de Relacionamento",
+      prazo: "30/10/2026",
+      manifestacoes: ["2026-000064"],
+      progresso: "100%",
+    },
+    {
+      id: "plan-3",
+      acao: "Estorno automático em cobrança dupla",
+      status: "Não iniciado",
+      tipo: "Estruturante",
+      tema: "Financeiro",
+      responsavel: "Unidade Financeira Nacional",
+      prazo: "31/03/2027",
+      manifestacoes: [],
+      progresso: "0%",
+    },
+  ]);
+  const [o5NewPlanAcao, setO5NewPlanAcao] = useState("");
+  const [o5NewPlanResp, setO5NewPlanResp] = useState("Juliana Prado · Capacitação GO");
+  const [o5NewPlanPrazo, setO5NewPlanPrazo] = useState("20/12/2026");
+  const [o5NewPlanStatus, setO5NewPlanStatus] = useState<"Não iniciado" | "Em andamento" | "Concluído">("Não iniciado");
+  const [o5NewPlanProts, setO5NewPlanProts] = useState<string[]>(["2026-000123"]);
+  const [o5NewPlanErr, setO5NewPlanErr] = useState("");
+  const r1FileInputRef = useRef<HTMLInputElement | null>(null);
   const [archiveType, setArchiveType] = useState<"Spam" | "Duplicada">("Spam");
   const [archiveOriginalProt, setArchiveOriginalProt] = useState("");
   const [archiveReason, setArchiveReason] = useState("Mensagem sem relação com a Empresa 1.");
@@ -461,12 +587,66 @@ export function InternalSystem({
     "Pesquisa de satisfação",
   ]);
   const [f4Table, setF4Table] = useState("manifestacao");
+  const [g1Tab, setG1Tab] = useState<"t" | "d">("t");
   const [g1UserFilter, setG1UserFilter] = useState("Todos");
+  const [g1PeriodFilter, setG1PeriodFilter] = useState("Todos");
   const [g1OpFilter, setG1OpFilter] = useState("Todas");
   const [g1Search, setG1Search] = useState("");
-  const [g2TreatedAlerts, setG2TreatedAlerts] = useState<string[]>([]);
+  const [g2TreatedAlerts, setG2TreatedAlerts] = useState<
+    Record<string, { decision: string; justification: string }>
+  >({});
   const [g2ActiveAlert, setG2ActiveAlert] = useState<string>("");
-  const [g2Incidents, setG2Incidents] = useState<Array<{ title: string; date: string; deadline: string }>>([]);
+  const [g2AlertDecision, setG2AlertDecision] = useState<string>(
+    "Justificado: manter bloqueio até revisão"
+  );
+  const [g2AlertJustification, setG2AlertJustification] = useState<string>("");
+  const [g2AlertError, setG2AlertError] = useState<string>("");
+  const [g2Incidents, setG2Incidents] = useState<
+    Array<{ title: string; date: string; deadline: string; businessDaysLeft: number }>
+  >([]);
+  const [g2IncidentDesc, setG2IncidentDesc] = useState<string>(
+    "Acesso indevido detectado em lote de exportação."
+  );
+  const [g2IncidentError, setG2IncidentError] = useState<string>("");
+  const [g2FailedQueue, setG2FailedQueue] = useState<
+    Array<{
+      id: string;
+      tipo: string;
+      usuario: string;
+      erro: string;
+      tentativas: number;
+      status: "Falha" | "Reprocessada" | "Descartada";
+      justificativa?: string;
+    }>
+  >([
+    {
+      id: "MSG-9041",
+      tipo: "Notificação por e-mail",
+      usuario: "Ana Paula Ribeiro",
+      erro: "SMTP 421 Service not available",
+      tentativas: 3,
+      status: "Falha",
+    },
+    {
+      id: "MSG-9044",
+      tipo: "Convite de usuário local",
+      usuario: "Diego Martins",
+      erro: "Timeout ao conectar ao servidor de saída",
+      tentativas: 2,
+      status: "Falha",
+    },
+    {
+      id: "MSG-9048",
+      tipo: "Alerta de prazo SLA",
+      usuario: "Sistema",
+      erro: "Fila temporariamente indisponível",
+      tentativas: 4,
+      status: "Falha",
+    },
+  ]);
+  const [g2DiscardTargetId, setG2DiscardTargetId] = useState<string>("");
+  const [g2DiscardReason, setG2DiscardReason] = useState<string>("");
+  const [g2DiscardError, setG2DiscardError] = useState<string>("");
   const [h1Tab, setH1Tab] = useState<"op" | "gest" | "int" | "et">("op");
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -674,7 +854,7 @@ export function InternalSystem({
                           type="button"
                           disabled={!enabled}
                           aria-disabled={!enabled}
-                          title={enabled ? undefined : "Tela desativada"}
+                          title={enabled ? undefined : id === "C1" ? "Fora do MVP" : "Tela desativada"}
                           className={`internal-nav-item ${screen === id ? "active" : ""} ${group.den ? "den-item" : ""} ${!enabled ? "is-disabled" : ""}`}
                           onClick={() => {
                             if (!enabled) return;
@@ -683,6 +863,7 @@ export function InternalSystem({
                           }}
                         >
                           <span>{label}</span>
+                          {id === "C1" && <span className="adm-backend-tag">Fora do MVP</span>}
                         </button>
                       );
                     })}
@@ -1915,56 +2096,11 @@ export function InternalSystem({
                 <span className="o3-unit-pill">Unidade: {unit}</span>
               </div>
 
-              <div className="int-grid-aside">
+              <div className="int-grid-aside o3-grid-aside">
                 <div className="o3-main-stack">
                   <section className="int-card o3-section-card">
                     <div className="o3-section-head">
-                      <span className="o3-section-title">1. ORIGEM E CLASSIFICAÇÃO</span>
-                      <span className="field-hint">* Campos obrigatórios</span>
-                    </div>
-                    <div className="two-cols">
-                      <label>
-                        Canal de entrada <span className="req-star">*</span>
-                        <select
-                          value={o3Channel}
-                          onChange={(e) => setO3Channel(e.target.value)}
-                        >
-                          <option>Telefone · Central de Relacionamento 0800</option>
-                          <option>Presencial</option>
-                          <option>Central Nacional</option>
-                          <option>Reclame Aqui</option>
-                          <option>Carta</option>
-                          <option>Redes sociais</option>
-                        </select>
-                      </label>
-                      <label>
-                        Data original do recebimento <span className="req-star">*</span>
-                        <input defaultValue="03/11/2026 09:12" />
-                      </label>
-                      <label>
-                        Natureza <span className="req-star">*</span>
-                        <select defaultValue="Reclamação">
-                          <option>Elogio</option>
-                          <option>Reclamação</option>
-                          <option>Solicitação</option>
-                          <option>Sugestão</option>
-                          <option>Consulta ao Código de Ética</option>
-                        </select>
-                      </label>
-                      <label>
-                        Categoria
-                        <select defaultValue="Consultoria › Agendamento">
-                          <option>Consultoria › Agendamento</option>
-                          <option>Capacitação › Inscrição</option>
-                          <option>Financeiro › Cobranças</option>
-                        </select>
-                      </label>
-                    </div>
-                  </section>
-
-                  <section className="int-card o3-section-card">
-                    <div className="o3-section-head">
-                      <span className="o3-section-title">2. IDENTIFICAÇÃO DO MANIFESTANTE</span>
+                      <span className="o3-section-title">IDENTIFICAÇÃO DO MANIFESTANTE</span>
                       <label className="o3-anon-toggle">
                         <input
                           type="checkbox"
@@ -1974,7 +2110,7 @@ export function InternalSystem({
                         <span>Manifestante pediu anonimato</span>
                       </label>
                     </div>
-                    <div className="two-cols">
+                    <div className="o3-ident-grid">
                       <label>
                         CPF do manifestante
                         <input
@@ -2034,25 +2170,81 @@ export function InternalSystem({
                         </div>
                       </div>
                     )}
+                    <label className="retaliation-check">
+                      <input type="checkbox" defaultChecked disabled={o3Anon} />
+                      <span>Manifestante autorizou contato (LGPD)</span>
+                    </label>
                   </section>
+
+                  <div className="o3-mid-grid">
+                    <section className="int-card o3-section-card">
+                      <div className="o3-section-head">
+                        <span className="o3-section-title">ORIGEM E CLASSIFICAÇÃO</span>
+                        <span className="field-hint">* Campos obrigatórios</span>
+                      </div>
+                      <div className="o3-class-stack">
+                        <label>
+                          Canal de entrada <span className="req-star">*</span>
+                          <select
+                            value={o3Channel}
+                            onChange={(e) => setO3Channel(e.target.value)}
+                          >
+                            <option>Telefone</option>
+                            <option>Presencial</option>
+                            <option>Carta</option>
+                            <option>E-mail</option>
+                            <option>WhatsApp</option>
+                          </select>
+                        </label>
+                        <label>
+                          Natureza <span className="req-star">*</span>
+                          <select defaultValue="Reclamação">
+                            <option>Elogio</option>
+                            <option>Reclamação</option>
+                            <option>Solicitação</option>
+                            <option>Sugestão</option>
+                            <option>Consulta ao Código de Ética</option>
+                          </select>
+                        </label>
+                        <label>
+                          Categoria
+                          <select defaultValue="Consultoria › Agendamento">
+                            <option>Consultoria › Agendamento</option>
+                            <option>Capacitação › Inscrição</option>
+                            <option>Financeiro › Cobranças</option>
+                          </select>
+                        </label>
+                      </div>
+                    </section>
+
+                    <section className="int-card o3-section-card o3-relato-card">
+                      <div className="o3-section-head">
+                        <span className="o3-section-title">
+                          RELATO DA MANIFESTAÇÃO <span className="req-star">*</span>
+                        </span>
+                        <span className="field-hint">{o3Relato.length} caracteres</span>
+                      </div>
+                      <textarea
+                        aria-label="Relato da manifestação"
+                        rows={6}
+                        value={o3Relato}
+                        onChange={(e) => setO3Relato(e.target.value)}
+                      />
+                    </section>
+                  </div>
 
                   <section className="int-card o3-section-card">
                     <div className="o3-section-head">
-                      <span className="o3-section-title">
-                        3. RELATO DA MANIFESTAÇÃO <span className="req-star">*</span>
-                      </span>
-                      <span className="field-hint">{o3Relato.length} caracteres</span>
+                      <span className="o3-section-title">ANEXOS</span>
+                      <span className="field-hint">0 arquivos</span>
                     </div>
-                    <textarea
-                      aria-label="Relato da manifestação"
-                      rows={4}
-                      value={o3Relato}
-                      onChange={(e) => setO3Relato(e.target.value)}
-                    />
-                    <label className="retaliation-check">
-                      <input type="checkbox" defaultChecked />
-                      <span>Manifestante autorizou contato (LGPD)</span>
-                    </label>
+                    <div className="o3-dropzone">
+                      <span className="material-symbols-outlined">cloud_upload</span>
+                      <strong>Arraste a gravação da ligação ou documentos</strong>
+                      <span>
+                        ou <u>clique para escolher arquivo</u> (MP3, WAV, PDF, PNG)
+                      </span>
+                    </div>
                   </section>
                 </div>
 
@@ -2070,9 +2262,7 @@ export function InternalSystem({
                       <dt>Unidade</dt>
                       <dd>{unit}</dd>
                       <dt>Canal</dt>
-                      <dd>
-                        {o3Channel.includes("Telefone") ? "Telefone · 0800" : o3Channel}
-                      </dd>
+                      <dd>{o3Channel}</dd>
                       <dt>Registro</dt>
                       <dd>03/11/2026 09:26</dd>
                     </dl>
@@ -2080,16 +2270,16 @@ export function InternalSystem({
 
                   <section className="int-card o3-section-card">
                     <div className="o3-section-head">
-                      <h3 style={{ margin: 0, fontSize: "14px" }}>Anexos</h3>
-                      <span className="field-hint">0 arquivos</span>
+                      <h3 style={{ margin: 0, fontSize: "14px" }}>Resumo do atendimento</h3>
                     </div>
-                    <div className="o3-dropzone">
-                      <span className="material-symbols-outlined">cloud_upload</span>
-                      <strong>Arraste a gravação da ligação ou documentos</strong>
-                      <span>
-                        ou <u>clique para escolher arquivo</u> (MP3, WAV, PDF, PNG)
-                      </span>
-                    </div>
+                    <dl className="o3-auto-dl">
+                      <dt>Identificação</dt>
+                      <dd>{o3Anon ? "Anônimo" : "Identificado"}</dd>
+                      <dt>Relato</dt>
+                      <dd>{o3Relato.trim() ? "Preenchido" : "Pendente"}</dd>
+                      <dt>Anexos</dt>
+                      <dd>Opcional (0)</dd>
+                    </dl>
                   </section>
                 </div>
               </div>
@@ -2137,6 +2327,14 @@ export function InternalSystem({
                         Minuta recebida{" "}
                         <span className="material-symbols-outlined">check</span>
                       </span>
+                      {o4Improvement && (
+                        <span
+                          className="int-badge green"
+                          title="Marcação interna: o cidadão não vê"
+                        >
+                          Gerou melhoria · {o4Improvement.tipo}
+                        </span>
+                      )}
                     </div>
                     <div className="o4-sla-sub">17 dias · vence 20/11/2026</div>
                   </div>
@@ -2252,13 +2450,13 @@ export function InternalSystem({
                         <button
                           type="button"
                           role="menuitem"
-                          disabled={!isScreenEnabled("O5")}
-                          aria-disabled={!isScreenEnabled("O5")}
-                          title={isScreenEnabled("O5") ? undefined : "Tela desativada"}
                           onClick={() => {
-                            if (!isScreenEnabled("O5")) return;
                             setO4MoreOpen(false);
-                            navigateToScreen("O5");
+                            setO4ImprovTipo(o4Improvement?.tipo ?? "Estruturante");
+                            setO4ImprovTema(o4Improvement?.tema ?? "Confirmação de inscrição");
+                            setO4ImprovDesc(o4Improvement?.descricao ?? "");
+                            setO4ImprovErr("");
+                            setModal("marcarMelhoria");
                           }}
                         >
                           <span className="o4-more-circle">
@@ -2623,67 +2821,84 @@ export function InternalSystem({
               <div className="int-page-head">
                 <div>
                   <h1>Melhorias e planos de ação</h1>
+                  <p className="field-hint" style={{ margin: "4px 0 0" }}>
+                    Manifestações marcadas internamente como “gerou melhoria” e planos de ação vinculados.
+                  </p>
                 </div>
                 <div className="button-row">
-                  <button className="button secondary compact" onClick={() => setScreen("F2")}>
-                    Relatório de Melhorias 2026
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    onClick={() => {
+                      setO5NewPlanAcao("");
+                      setO5NewPlanResp("Juliana Prado · Capacitação GO");
+                      setO5NewPlanPrazo("20/12/2026");
+                      setO5NewPlanStatus("Não iniciado");
+                      setO5NewPlanProts(o5MarkedItems[0] ? [o5MarkedItems[0].prot] : []);
+                      setO5NewPlanErr("");
+                      setModal("novoPlanoAcao");
+                    }}
+                  >
+                    + Novo plano de ação
                   </button>
-                  <button className="button primary compact">Novo plano de ação</button>
                 </div>
               </div>
 
               <div className="how-grid">
-                {[
-                  [
-                    "Confirmar inscrição em até 48 h",
-                    "Em andamento",
-                    "Estruturante · Capacitação",
-                    "Juliana Prado · Capacitação GO",
-                    "15/12/2026",
-                    "14 vinculadas",
-                    "60%",
-                  ],
-                  [
-                    "Roteiro da Central para turmas lotadas",
-                    "Concluído",
-                    "Pontual · Atendimento",
-                    "Central de Relacionamento",
-                    "30/10/2026",
-                    "6 vinculadas",
-                    "100%",
-                  ],
-                  [
-                    "Estorno automático em cobrança dupla",
-                    "Não iniciado",
-                    "Estruturante · Financeiro",
-                    "Unidade Financeira Nacional",
-                    "31/03/2027",
-                    "9 vinculadas",
-                    "0%",
-                  ],
-                ].map(([title, status, kind, resp, deadline, count, pct]) => (
-                  <section className="int-card" key={title}>
+                {o5ActionPlans.map((plan) => (
+                  <section className="int-card" key={plan.id}>
                     <div className="int-toolbar" style={{ marginBottom: "8px" }}>
-                      <strong style={{ fontSize: "16px" }}>{title}</strong>
-                      <span className="int-badge green">{status}</span>
+                      <strong style={{ fontSize: "15.5px" }}>{plan.acao}</strong>
+                      <select
+                        aria-label={`Status de ${plan.acao}`}
+                        value={plan.status}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as "Não iniciado" | "Em andamento" | "Concluído";
+                          setO5ActionPlans((prev) =>
+                            prev.map((item) =>
+                              item.id === plan.id
+                                ? {
+                                    ...item,
+                                    status: nextStatus,
+                                    progresso:
+                                      nextStatus === "Concluído"
+                                        ? "100%"
+                                        : nextStatus === "Em andamento"
+                                          ? "60%"
+                                          : "0%",
+                                  }
+                                : item
+                            )
+                          );
+                        }}
+                        style={{ width: "auto", minHeight: "30px", height: "30px", fontSize: "12px", padding: "2px 24px 2px 8px" }}
+                      >
+                        <option value="Não iniciado">Não iniciado</option>
+                        <option value="Em andamento">Em andamento</option>
+                        <option value="Concluído">Concluído</option>
+                      </select>
                     </div>
                     <p className="field-hint" style={{ marginBottom: "10px" }}>
-                      {kind}
+                      {plan.tipo} · {plan.tema}
                     </p>
-                    <dl className="privacy-dl" style={{ gridTemplateColumns: "100px 1fr", gap: "6px 10px" }}>
+                    <dl className="privacy-dl" style={{ gridTemplateColumns: "110px 1fr", gap: "6px 10px" }}>
                       <dt>Responsável</dt>
-                      <dd>{resp}</dd>
+                      <dd>{plan.responsavel}</dd>
                       <dt>Prazo</dt>
-                      <dd>{deadline}</dd>
+                      <dd>{plan.prazo}</dd>
                       <dt>Manifestações</dt>
-                      <dd>{count}</dd>
+                      <dd>
+                        {plan.manifestacoes.length > 0
+                          ? `${plan.manifestacoes.length} vinculada(s) (${plan.manifestacoes.join(", ")})`
+                          : "Nenhuma vinculada"}
+                      </dd>
                     </dl>
                     <div className="int-toolbar" style={{ marginTop: "12px", fontSize: "12.5px" }}>
                       <span>Progresso</span>
-                      <b>{pct}</b>
+                      <b>{plan.progresso}</b>
                     </div>
                     <div className="int-progress-bar">
-                      <div style={{ width: pct }} />
+                      <div style={{ width: plan.progresso }} />
                     </div>
                   </section>
                 ))}
@@ -2697,115 +2912,266 @@ export function InternalSystem({
                       <th>PROTOCOLO</th>
                       <th>TIPO</th>
                       <th>TEMA</th>
+                      <th>DESCRIÇÃO</th>
                       <th>UNIDADE</th>
                       <th>PLANO DE AÇÃO</th>
                       <th>MARCADA EM</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="clickable-row" onClick={() => setScreen("O4")}>
-                      <td className="protocol-number">2026-000123</td>
-                      <td>Estruturante</td>
-                      <td>Confirmação de inscrição</td>
-                      <td>Empresa 1/GO</td>
-                      <td>Confirmar inscrição em até 48 h</td>
-                      <td>03/11/2026</td>
-                    </tr>
-                    <tr>
-                      <td className="protocol-number">2026-000087</td>
-                      <td>Estruturante</td>
-                      <td>Confirmação de inscrição</td>
-                      <td>Empresa 1/GO</td>
-                      <td>Confirmar inscrição em até 48 h</td>
-                      <td>20/10/2026</td>
-                    </tr>
-                    <tr>
-                      <td className="protocol-number">2026-000064</td>
-                      <td>Pontual</td>
-                      <td>Turma lotada</td>
-                      <td>Empresa 1/GO</td>
-                      <td>Roteiro da Central para turmas lotadas</td>
-                      <td>08/10/2026</td>
-                    </tr>
+                    {o5MarkedItems.map((item) => (
+                      <tr
+                        key={item.prot}
+                        className="clickable-row"
+                        onClick={() => setScreen("O4")}
+                      >
+                        <td className="protocol-number">{item.prot}</td>
+                        <td>
+                          <span className={`int-badge ${item.tipo === "Estruturante" ? "blue" : ""}`}>
+                            {item.tipo}
+                          </span>
+                        </td>
+                        <td>{item.tema}</td>
+                        <td>{item.descricao}</td>
+                        <td>{item.unidade}</td>
+                        <td>{item.plano}</td>
+                        <td>{item.marcadaEm}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                <TablePagination />
+                <TablePagination totalItems={o5MarkedItems.length} />
               </div>
             </div>
           )}
 
           {/* ================= R1 & R2: RESPOSTA DA ÁREA ================= */}
           {screen === "R1" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1 className="protocol-number">2026-000123</h1>
-                </div>
-                <span className="int-sem y">
-                  <i /> Responder até 31/10/2026 · 1 dia útil
-                </span>
-              </div>
-              {r1Feedback && (
-                <div className="int-alert info" role="status">
-                  <span>{r1Feedback}</span>
-                </div>
-              )}
-              <div className="two-cols">
-                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                  <section className="int-card">
-                    <h3>Orientação da Ouvidoria</h3>
-                    <p style={{ marginTop: "8px" }}>
-                      Rafael, confirme se o pagamento da Carla foi localizado e se há vaga na turma
-                      de novembro. Se não houver, informe o prazo de reembolso.
-                    </p>
-                    <p className="field-hint">Ana Paula Ribeiro · 24/10/2026</p>
-                  </section>
-                  <section className="int-card">
-                    <h3>Relato</h3>
-                    <p style={{ marginTop: "8px" }}>
-                      Fiz a inscrição no curso presencial Empretec de Goiânia no dia 02/10, paguei o
-                      boleto no mesmo dia e até agora não recebi a confirmação da vaga…
-                    </p>
-                  </section>
-                  <section className="int-card">
-                    <h3>Anexos liberados pela Ouvidoria</h3>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px", fontSize: "13px" }}>
-                      <span>· comprovante_pagamento.pdf</span>
-                      <span>· print_email_inscricao.png</span>
+              <div className="int-page">
+                <div className="int-page-head">
+                  <div className="o4-header-left">
+                    <button
+                      type="button"
+                      className="o4-back-btn"
+                      title="Voltar para Minhas demandas"
+                      aria-label="Voltar para Minhas demandas"
+                      onClick={() => setScreen("R2")}
+                    >
+                      <span className="material-symbols-outlined">arrow_back</span>
+                    </button>
+                    <div>
+                      <div className="o4-title-row">
+                        <h1 className="protocol-number">{r1SelectedProt}</h1>
+                        <span className="int-badge green">
+                          Link do e-mail · {r1AccessKind}
+                        </span>
+                      </div>
+                      <p className="field-hint" style={{ margin: "2px 0 0" }}>
+                        Acesso direto pelo link de encaminhamento · mesma tela para Interlocutor e Temporário
+                      </p>
                     </div>
-                    <p className="field-hint" style={{ marginTop: "8px" }}>
-                      Você vê apenas os anexos liberados pela Ouvidoria (RN-27).
-                    </p>
-                  </section>
-                </div>
-                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <h3>Minuta de resposta</h3>
-                  <textarea
-                    rows={6}
-                    defaultValue="Confirmamos a vaga da manifestante na turma Empretec de 18 a 23/11. O pagamento foi localizado: o boleto foi compensado em 03/10 na conta do convênio e já foi conciliado. A confirmação foi reenviada para carla.mendes@gmail.com hoje."
-                  />
-                  <div className="button-row" style={{ justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="button secondary compact"
-                      onClick={() => setModal("r1NaoArea")}
-                    >
-                      Não é da minha área
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary compact"
-                      onClick={() => setModal("r1Prorrog")}
-                    >
-                      Pedir prorrogação
-                    </button>
-                    <button className="button primary compact" onClick={() => setScreen("O4")}>
-                      Devolver à Ouvidoria
-                    </button>
                   </div>
-                </section>
+                  <div className="button-row" style={{ alignItems: "center" }}>
+                    <select
+                      aria-label="Perfil de acesso"
+                      value={r1AccessKind}
+                      onChange={(e) => setR1AccessKind(e.target.value as "Interlocutor" | "Temporário")}
+                      style={{ height: "34px", minHeight: "34px", fontSize: "12.5px" }}
+                    >
+                      <option value="Interlocutor">Acesso: Interlocutor</option>
+                      <option value="Temporário">Acesso: Temporário</option>
+                    </select>
+                    <select
+                      aria-label="Estado da demanda"
+                      value={r1DemandState}
+                      onChange={(e) => {
+                        setR1DemandState(e.target.value as "aberta" | "cancelada" | "vencida");
+                        setR1Feedback(null);
+                      }}
+                      style={{ height: "34px", minHeight: "34px", fontSize: "12.5px" }}
+                    >
+                      <option value="aberta">Estado: Demanda aberta</option>
+                      <option value="cancelada">Estado: Encaminhamento cancelado</option>
+                      <option value="vencida">Estado: Acesso vencido</option>
+                    </select>
+                    {r1DemandState === "aberta" ? (
+                      <span className="int-sem y">
+                        <i /> Responder até 31/10/2026 · 1 dia útil
+                      </span>
+                    ) : (
+                      <span className="int-sem r">
+                        <i /> Demanda encerrada
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {r1Feedback && (
+                  <div className="int-alert info" role="status">
+                    <span>{r1Feedback}</span>
+                  </div>
+                )}
+
+                {r1DemandState !== "aberta" ? (
+                  <section className="int-card r1-closed-card" role="status">
+                    <span className="material-symbols-outlined r1-closed-icon" aria-hidden="true">
+                      {r1DemandState === "cancelada" ? "cancel" : "schedule"}
+                    </span>
+                    <h2 style={{ margin: 0 }}>Demanda encerrada</h2>
+                    <p style={{ margin: 0, maxWidth: "520px", color: "#475569", fontSize: "14px" }}>
+                      {r1DemandState === "cancelada"
+                        ? "Este encaminhamento foi cancelado pela Ouvidoria (por encerramento, devolução ou conversão do protocolo). Não é mais possível enviar minuta ou anexos por este link."
+                        : "O prazo de acesso deste link expirou. Caso ainda precise responder, solicite um novo encaminhamento à Ouvidoria."}
+                    </p>
+                    <div className="button-row" style={{ marginTop: "6px" }}>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => setScreen("R2")}
+                      >
+                        Ver minhas demandas
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <div className="two-cols">
+                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      <section className="int-card">
+                        <h3>Orientação da Ouvidoria</h3>
+                        <p style={{ marginTop: "8px" }}>
+                          Rafael, confirme se o pagamento da Carla foi localizado e se há vaga na turma
+                          de novembro. Se não houver, informe o prazo de reembolso.
+                        </p>
+                        <p className="field-hint">Ana Paula Ribeiro · 24/10/2026</p>
+                      </section>
+                      <section className="int-card">
+                        <h3>Relato</h3>
+                        <p style={{ marginTop: "8px" }}>
+                          Fiz a inscrição no curso presencial Empretec de Goiânia no dia 02/10, paguei o
+                          boleto no mesmo dia e até agora não recebi a confirmação da vaga…
+                        </p>
+                      </section>
+                      <section className="int-card">
+                        <h3>Anexos liberados pela Ouvidoria</h3>
+                        <div className="r1-shared-files">
+                          <div className="r1-file-chip">
+                            <span className="material-symbols-outlined">description</span>
+                            <span>comprovante_pagamento.pdf</span>
+                          </div>
+                          <div className="r1-file-chip">
+                            <span className="material-symbols-outlined">image</span>
+                            <span>print_email_inscricao.png</span>
+                          </div>
+                        </div>
+                        <p className="field-hint" style={{ marginTop: "8px" }}>
+                          Você vê apenas o relato e os anexos liberados pela Ouvidoria (RN-27).
+                        </p>
+                      </section>
+                    </div>
+
+                    <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                      <div className="int-toolbar">
+                        <h3 style={{ margin: 0 }}>Minuta de resposta</h3>
+                        <span className="field-hint">Editor rico</span>
+                      </div>
+
+                      <RichTextEditor
+                        resetKey={`${r1SelectedProt}-${r1DemandState}`}
+                        value={r1MinutaHtml}
+                        onChange={setR1MinutaHtml}
+                        ariaLabel="Minuta de resposta"
+                        minHeight={150}
+                      />
+
+                      <div className="r1-attach-box">
+                        <div className="int-toolbar">
+                          <strong style={{ fontSize: "13px" }}>
+                            Anexos da resposta ({r1Attachments.length})
+                          </strong>
+                          <input
+                            ref={r1FileInputRef}
+                            type="file"
+                            multiple
+                            style={{ display: "none" }}
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files ?? []);
+                              if (files.length === 0) return;
+                              setR1Attachments((prev) => [
+                                ...prev,
+                                ...files.map((f) => ({
+                                  name: f.name,
+                                  size: `${Math.max(1, Math.round(f.size / 1024))} KB`,
+                                })),
+                              ]);
+                              e.target.value = "";
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => r1FileInputRef.current?.click()}
+                          >
+                            <span className="material-symbols-outlined" style={{ fontSize: "16px", marginRight: "4px" }}>
+                              attach_file
+                            </span>
+                            Anexar
+                          </button>
+                        </div>
+                        {r1Attachments.length > 0 && (
+                          <div className="r1-attach-list">
+                            {r1Attachments.map((file, idx) => (
+                              <div className="r1-file-chip" key={`${file.name}-${idx}`}>
+                                <span className="material-symbols-outlined">description</span>
+                                <span>
+                                  {file.name} <small className="field-hint">({file.size})</small>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="r1-file-remove"
+                                  aria-label={`Remover ${file.name}`}
+                                  onClick={() =>
+                                    setR1Attachments((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="button-row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => setModal("r1NaoArea")}
+                        >
+                          Não é da minha área
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => setModal("r1Prorrog")}
+                        >
+                          Pedir prorrogação
+                        </button>
+                        <button
+                          type="button"
+                          className="button primary compact"
+                          onClick={() =>
+                            setR1Feedback(
+                              `Minuta e ${r1Attachments.length} anexo(s) devolvidos à Ouvidoria no protocolo ${r1SelectedProt}.`
+                            )
+                          }
+                        >
+                          Devolver à Ouvidoria
+                        </button>
+                      </div>
+                    </section>
+                  </div>
+                )}
               </div>
-            </div>
           )}
 
           {screen === "R2" && (
@@ -2813,6 +3179,9 @@ export function InternalSystem({
               <div className="int-page-head">
                 <div>
                   <h1>Minhas demandas</h1>
+                  <p className="field-hint" style={{ marginTop: "4px" }}>
+                    Demandas encaminhadas para sua área ou acessadas por link temporário.
+                  </p>
                 </div>
               </div>
               <div className="int-table-wrap">
@@ -2827,7 +3196,15 @@ export function InternalSystem({
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="clickable-row" onClick={() => setScreen("R1")}>
+                    <tr
+                      className="clickable-row"
+                      onClick={() => {
+                        setR1SelectedProt("2026-000123");
+                        setR1DemandState("aberta");
+                        setR1Feedback(null);
+                        setScreen("R1");
+                      }}
+                    >
                       <td>
                         <span className="int-sem y">
                           <i /> 1 dia útil · 31/10
@@ -2840,7 +3217,15 @@ export function InternalSystem({
                         <span className="int-badge green">Rascunho salvo</span>
                       </td>
                     </tr>
-                    <tr className="clickable-row" onClick={() => setScreen("R1")}>
+                    <tr
+                      className="clickable-row"
+                      onClick={() => {
+                        setR1SelectedProt("2026-000098");
+                        setR1DemandState("aberta");
+                        setR1Feedback(null);
+                        setScreen("R1");
+                      }}
+                    >
                       <td>
                         <span className="int-sem r">
                           <i /> Vencida · 30/10
@@ -2851,6 +3236,44 @@ export function InternalSystem({
                       <td>Ana Paula Ribeiro</td>
                       <td>
                         <span className="int-badge red">Sem resposta</span>
+                      </td>
+                    </tr>
+                    <tr
+                      className="clickable-row"
+                      onClick={() => {
+                        setR1SelectedProt("2026-000115");
+                        setR1DemandState("cancelada");
+                        setR1Feedback(null);
+                        setScreen("R1");
+                      }}
+                    >
+                      <td>
+                        <span className="field-hint">—</span>
+                      </td>
+                      <td className="protocol-number">2026-000115</td>
+                      <td>Agendamento de consultoria financeira</td>
+                      <td>Ana Paula Ribeiro</td>
+                      <td>
+                        <span className="int-badge">Demanda encerrada · cancelada</span>
+                      </td>
+                    </tr>
+                    <tr
+                      className="clickable-row"
+                      onClick={() => {
+                        setR1SelectedProt("2026-000109");
+                        setR1DemandState("vencida");
+                        setR1Feedback(null);
+                        setScreen("R1");
+                      }}
+                    >
+                      <td>
+                        <span className="field-hint">—</span>
+                      </td>
+                      <td className="protocol-number">2026-000109</td>
+                      <td>Solicitação de parecer técnico (acesso temporário)</td>
+                      <td>Diego Martins</td>
+                      <td>
+                        <span className="int-badge">Demanda encerrada · acesso vencido</span>
                       </td>
                     </tr>
                   </tbody>
@@ -4303,9 +4726,12 @@ export function InternalSystem({
                     <button
                       type="button"
                       className="button secondary compact"
-                      onClick={() => setScreen("C1")}
+                      disabled
+                      aria-disabled="true"
+                      title="Fora do MVP"
                     >
                       Campanhas de e-mail
+                      <span className="adm-backend-tag">Fora do MVP</span>
                     </button>
                   )}
                   <button className="button primary compact" onClick={() => setScreen("F3")}>
@@ -4399,12 +4825,12 @@ export function InternalSystem({
                       <button
                         type="button"
                         className="button secondary compact"
-                        onClick={() => {
-                          setC1Tab("r");
-                          setScreen("C1");
-                        }}
+                        disabled
+                        aria-disabled="true"
+                        title="Fora do MVP"
                       >
                         Abrir campanha em C1
+                        <span className="adm-backend-tag">Fora do MVP</span>
                       </button>
                     )}
                   </div>
@@ -4517,7 +4943,7 @@ export function InternalSystem({
                   </div>
                 </div>
               </div>
-              <div className="int-grid-aside">
+              <div className="int-grid-aside o3-grid-aside">
                 <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                   <div className="int-toolbar">
                     <h3 style={{ margin: 0 }}>Grupos de campos para exportação</h3>
@@ -4750,161 +5176,478 @@ export function InternalSystem({
 
           {/* ================= G1, G2, G3: AUDITORIA ================= */}
           {screen === "G1" && (() => {
+            if (role !== "auditor") {
+              return (
+                <div className="int-page">
+                  <section className="int-card r1-closed-card" role="alert">
+                    <span className="material-symbols-outlined r1-closed-icon" aria-hidden="true">
+                      lock
+                    </span>
+                    <h2 style={{ margin: 0 }}>Acesso restrito ao Auditor</h2>
+                    <p style={{ margin: 0, color: "#475569", fontSize: "14px" }}>
+                      A Trilha de auditoria (G1) é acessível exclusivamente pelo perfil Auditor.
+                    </p>
+                  </section>
+                </div>
+              );
+            }
+
             const auditRows = [
-              { dt: "03/11 10:52:07", user: "Ana Paula Ribeiro", op: "Exportação", target: "342 registros · CSV", diff: "—" },
-              { dt: "03/11 11:02:44", user: "Helena Costa", op: "Visualização de denúncia", target: "2026-000140", diff: "—" },
-              { dt: "23/10 09:05:12", user: "Ana Paula Ribeiro", op: "Alteração de classificação", target: "2026-000123", diff: "Cursos online → Cursos presenciais" },
-              { dt: "03/11 09:58:31", user: "Bruno Tavares", op: "Permissões", target: "Perfil Interlocutor", diff: "exportar: sim → exportar: não" },
-              { dt: "03/11 09:41:02", user: "desconhecido", op: "Tentativa negada", target: "Login · IP 187.•••.•••.12", diff: "—" },
+              { dt: "03/11 10:52:07", period: "hoje", user: "Ana Paula Ribeiro", op: "Exportação", target: "342 registros · CSV", diff: "—", isDen: false },
+              { dt: "03/11 11:02:44", period: "hoje", user: "Helena Costa", op: "Visualização de denúncia", target: "id: #den-94821", diff: "—", isDen: true },
+              { dt: "23/10 09:05:12", period: "30d", user: "Ana Paula Ribeiro", op: "Alteração de classificação", target: "2026-000123", diff: "Cursos online → Cursos presenciais", isDen: false },
+              { dt: "03/11 09:58:31", period: "hoje", user: "Bruno Tavares", op: "Permissões", target: "Perfil Interlocutor", diff: "exportar: sim → exportar: não", isDen: false },
+              { dt: "29/10 16:14:09", period: "7d", user: "Paulo Viana", op: "Atualização em denúncia", target: "id: #den-94810", diff: "—", isDen: true },
+              { dt: "03/11 09:41:02", period: "hoje", user: "desconhecido", op: "Tentativa negada", target: "Login · IP 187.•••.•••.12", diff: "—", isDen: false },
             ].filter((r) => {
               if (g1UserFilter !== "Todos" && r.user !== g1UserFilter) return false;
+              if (g1PeriodFilter === "Hoje (03/11)" && r.period !== "hoje") return false;
+              if (g1PeriodFilter === "Últimos 7 dias" && r.period === "30d") return false;
               if (g1OpFilter !== "Todas" && r.op !== g1OpFilter) return false;
               if (g1Search.trim() && !`${r.user} ${r.op} ${r.target} ${r.diff}`.toLowerCase().includes(g1Search.trim().toLowerCase())) return false;
               return true;
             });
+
+            const activeDeviations = [
+              {
+                dt: "02/11/2026 14:20",
+                origem: "A3 · Regras de prazo",
+                regra: "Solicitação · Atendimento › 2ª via (5 dias úteis)",
+                justificativa: "SLA reduzido para atender demanda regulatória de emissão de certificados.",
+                autor: "Bruno Tavares",
+                status: "Ativo",
+              },
+              {
+                dt: "28/10/2026 09:15",
+                origem: "A3 · Regras de prazo",
+                regra: "Consulta ao Código de Ética · Empresa 1 Nacional (20 dias úteis)",
+                justificativa: "Prazo diferenciado acordado com a Comissão de Ética Nacional.",
+                autor: "Helena Costa",
+                status: "Ativo",
+              },
+              {
+                dt: "24/10/2026 17:45",
+                origem: "O4 · Prorrogação excepcional",
+                regra: "Protocolo 2026-000117 (+10 dias)",
+                justificativa: "Aguardando retorno de convênio bancário externo para conciliação.",
+                autor: "Ana Paula Ribeiro",
+                status: "Ativo",
+              },
+            ];
+
             return (
               <div className="int-page">
                 <div className="int-page-head">
                   <div>
                     <h1>Trilha de auditoria</h1>
                     <p className="field-hint" style={{ margin: "4px 0 0" }}>
-                      Eventos imutáveis (somente leitura · RN-44).
+                      Eventos imutáveis e desvios ativos (somente leitura · RN-44).
                     </p>
                   </div>
+                  <span className="int-badge">Somente leitura</span>
                 </div>
-                <section className="int-card">
-                  <div className="two-cols" style={{ gridTemplateColumns: "1fr 1fr 1.2fr" }}>
-                    <label>
-                      Usuário
-                      <select value={g1UserFilter} onChange={(e) => setG1UserFilter(e.target.value)}>
-                        <option>Todos</option>
-                        <option>Ana Paula Ribeiro</option>
-                        <option>Helena Costa</option>
-                        <option>Bruno Tavares</option>
-                      </select>
-                    </label>
-                    <label>
-                      Operação
-                      <select value={g1OpFilter} onChange={(e) => setG1OpFilter(e.target.value)}>
-                        <option>Todas</option>
-                        <option>Exportação</option>
-                        <option>Visualização de denúncia</option>
-                        <option>Alteração de classificação</option>
-                        <option>Permissões</option>
-                        <option>Tentativa negada</option>
-                      </select>
-                    </label>
-                    <label>
-                      Buscar protocolo ou tela
-                      <input
-                        placeholder="Ex.: 2026-000123"
-                        value={g1Search}
-                        onChange={(e) => setG1Search(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                </section>
-                <div className="int-table-wrap">
-                  <table className="int-table">
-                    <thead>
-                      <tr>
-                        <th>DATA E HORA</th>
-                        <th>USUÁRIO</th>
-                        <th>OPERAÇÃO</th>
-                        <th>REGISTRO AFETADO</th>
-                        <th>VALOR ANTERIOR → NOVO</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {auditRows.map((r, i) => (
-                        <tr key={i}>
-                          <td className="protocol-number">{r.dt}</td>
-                          <td>{r.user}</td>
-                          <td>{r.op}</td>
-                          <td className="protocol-number">{r.target}</td>
-                          <td>{r.diff}</td>
+
+                <div className="adm-underline-tabs">
+                  <button
+                    type="button"
+                    className={g1Tab === "t" ? "active" : ""}
+                    onClick={() => setG1Tab("t")}
+                  >
+                    Trilha de auditoria
+                  </button>
+                  <button
+                    type="button"
+                    className={g1Tab === "d" ? "active" : ""}
+                    onClick={() => setG1Tab("d")}
+                  >
+                    Desvios ativos ({activeDeviations.length})
+                  </button>
+                </div>
+
+                {g1Tab === "t" && (
+                  <>
+                    <section className="int-card">
+                      <div className="two-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr 1.2fr" }}>
+                        <label>
+                          Usuário
+                          <select value={g1UserFilter} onChange={(e) => setG1UserFilter(e.target.value)}>
+                            <option>Todos</option>
+                            <option>Ana Paula Ribeiro</option>
+                            <option>Helena Costa</option>
+                            <option>Paulo Viana</option>
+                            <option>Bruno Tavares</option>
+                            <option>desconhecido</option>
+                          </select>
+                        </label>
+                        <label>
+                          Período
+                          <select value={g1PeriodFilter} onChange={(e) => setG1PeriodFilter(e.target.value)}>
+                            <option>Todos</option>
+                            <option>Hoje (03/11)</option>
+                            <option>Últimos 7 dias</option>
+                            <option>Últimos 30 dias</option>
+                          </select>
+                        </label>
+                        <label>
+                          Operação
+                          <select value={g1OpFilter} onChange={(e) => setG1OpFilter(e.target.value)}>
+                            <option>Todas</option>
+                            <option>Exportação</option>
+                            <option>Visualização de denúncia</option>
+                            <option>Atualização em denúncia</option>
+                            <option>Alteração de classificação</option>
+                            <option>Permissões</option>
+                            <option>Tentativa negada</option>
+                          </select>
+                        </label>
+                        <label>
+                          Buscar registro ou id
+                          <input
+                            placeholder="Ex.: 2026-000123 ou #den-"
+                            value={g1Search}
+                            onChange={(e) => setG1Search(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                    </section>
+                    <div className="int-table-wrap">
+                      <table className="int-table">
+                        <thead>
+                          <tr>
+                            <th>DATA E HORA</th>
+                            <th>USUÁRIO</th>
+                            <th>OPERAÇÃO</th>
+                            <th>REGISTRO AFETADO</th>
+                            <th>VALOR ANTERIOR → NOVO</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {auditRows.map((r, i) => (
+                            <tr key={i}>
+                              <td className="protocol-number">{r.dt}</td>
+                              <td>{r.user}</td>
+                              <td>{r.op}</td>
+                              <td className="protocol-number">
+                                {r.target}{" "}
+                                {r.isDen && (
+                                  <span className="int-badge" title="Sigilo de denúncia: protocolo e conteúdo ocultos">
+                                    sigilo
+                                  </span>
+                                )}
+                              </td>
+                              <td>{r.diff}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <TablePagination totalItems={auditRows.length} />
+                    </div>
+                  </>
+                )}
+
+                {g1Tab === "d" && (
+                  <div className="int-table-wrap">
+                    <table className="int-table">
+                      <thead>
+                        <tr>
+                          <th>DATA</th>
+                          <th>ORIGEM</th>
+                          <th>REGRA / DESVIO</th>
+                          <th>JUSTIFICATIVA</th>
+                          <th>RESPONSÁVEL</th>
+                          <th>SITUAÇÃO</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <TablePagination />
-                </div>
+                      </thead>
+                      <tbody>
+                        {activeDeviations.map((d, i) => (
+                          <tr key={i}>
+                            <td className="protocol-number">{d.dt}</td>
+                            <td>{d.origem}</td>
+                            <td><b>{d.regra}</b></td>
+                            <td>{d.justificativa}</td>
+                            <td>{d.autor}</td>
+                            <td>
+                              <span className="int-badge green">{d.status}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <TablePagination totalItems={activeDeviations.length} />
+                  </div>
+                )}
               </div>
             );
           })()}
 
-          {screen === "G2" && (
-            <div className="int-page">
-              <div className="int-page-head">
-                <div>
-                  <h1>Alertas de segurança</h1>
+          {screen === "G2" && (() => {
+            if (role === "tecnico") {
+              const techAlerts = [
+                {
+                  id: "smtp-falha",
+                  tipo: "Falha no servidor de e-mail (SMTP)",
+                  usuario: "Sistema",
+                  quantidade: "14 mensagens na fila",
+                  quando: "03/11 10:25",
+                },
+                {
+                  id: "fila-timeout",
+                  tipo: "Timeout na fila de notificações",
+                  usuario: "Serviço de mensageria",
+                  quantidade: "9 tentativas expiradas",
+                  quando: "03/11 09:50",
+                },
+                {
+                  id: "antivirus-indisp",
+                  tipo: "Latência no scanner de anexos",
+                  usuario: "Sistema",
+                  quantidade: "3 arquivos em espera",
+                  quando: "03/11 09:12",
+                },
+              ];
+
+              return (
+                <div className="int-page">
+                  <div className="int-page-head">
+                    <div>
+                      <h1>Alertas técnicos</h1>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    {techAlerts.map((al) => (
+                      <article className="int-card int-toolbar" key={al.id}>
+                        <div>
+                          <b>{al.tipo}</b> <span className="field-hint">· {al.quando}</span>
+                          <p style={{ margin: "4px 0 0", fontSize: "13.5px" }}>
+                            <b>Usuário / Origem:</b> {al.usuario} · <b>Quantidade:</b> {al.quantidade}
+                          </p>
+                        </div>
+                        <span className="int-badge">Técnico</span>
+                      </article>
+                    ))}
+                  </div>
+
+                  <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    <div className="int-toolbar">
+                      <h3 style={{ margin: 0 }}>Mensagens com falha na fila</h3>
+                      <span className="field-hint">
+                        {g2FailedQueue.filter((m) => m.status === "Falha").length} pendentes
+                      </span>
+                    </div>
+                    <div className="int-table-wrap">
+                      <table className="int-table">
+                        <thead>
+                          <tr>
+                            <th>ID</th>
+                            <th>TIPO</th>
+                            <th>USUÁRIO</th>
+                            <th>ERRO</th>
+                            <th>TENTATIVAS</th>
+                            <th>SITUAÇÃO</th>
+                            <th>AÇÕES</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {g2FailedQueue.map((msg) => (
+                            <tr key={msg.id}>
+                              <td className="protocol-number">{msg.id}</td>
+                              <td>{msg.tipo}</td>
+                              <td>{msg.usuario}</td>
+                              <td>{msg.erro}</td>
+                              <td>{msg.tentativas}</td>
+                              <td>
+                                {msg.status === "Falha" && (
+                                  <span className="int-badge red">Falha</span>
+                                )}
+                                {msg.status === "Reprocessada" && (
+                                  <span className="int-badge green">Reprocessada</span>
+                                )}
+                                {msg.status === "Descartada" && (
+                                  <div>
+                                    <span className="int-badge">Descartada</span>
+                                    {msg.justificativa && (
+                                      <div className="field-hint" style={{ marginTop: "2px" }}>
+                                        {msg.justificativa}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {msg.status === "Falha" ? (
+                                  <div className="button-row" style={{ gap: "6px" }}>
+                                    <button
+                                      type="button"
+                                      className="button primary compact"
+                                      onClick={() =>
+                                        setG2FailedQueue((prev) =>
+                                          prev.map((item) =>
+                                            item.id === msg.id
+                                              ? {
+                                                  ...item,
+                                                  tentativas: item.tentativas + 1,
+                                                  status: "Reprocessada",
+                                                }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                    >
+                                      Reprocessar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="button secondary compact"
+                                      onClick={() => {
+                                        setG2DiscardTargetId(msg.id);
+                                        setG2DiscardReason("");
+                                        setG2DiscardError("");
+                                        setModal("descartarFila");
+                                      }}
+                                    >
+                                      Descartar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="field-hint">Concluído</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <TablePagination totalItems={g2FailedQueue.length} />
+                    </div>
+                  </section>
                 </div>
-                <button
-                  type="button"
-                  className="button secondary compact"
-                  onClick={() => setModal("incidenteAnpd")}
-                >
-                  Registrar incidente (ANPD · 3 dias úteis)
-                </button>
-              </div>
-              {g2Incidents.length > 0 && (
-                <div className="int-alert warn">
-                  <span className="material-symbols-outlined">warning</span>
-                  <span>
-                    <b>Incidente registrado (RN-46):</b> {g2Incidents[0].title} · prazo de
-                    comunicação ANPD/titulares: <b>{g2Incidents[0].deadline}</b>.
-                  </span>
+              );
+            }
+
+            const auditorAlerts = [
+              {
+                id: "exportacao-massa",
+                tipo: "Exportação em massa",
+                usuario: "Diego Martins",
+                quantidade: "6.420 registros",
+                quando: "03/11 10:14",
+                status: "Bloqueio automático aplicado",
+              },
+              {
+                id: "downloads-excesso",
+                tipo: "Downloads em excesso",
+                usuario: "Rafael Lima",
+                quantidade: "48 anexos em 10 min",
+                quando: "03/11 10:02",
+                status: "Aguardando tratamento",
+              },
+              {
+                id: "fora-horario",
+                tipo: "Fora do horário",
+                usuario: "Carlos Eduardo Pinto",
+                quantidade: "1 acesso às 02:14",
+                quando: "03/11 02:14",
+                status: "Aguardando justificativa",
+              },
+              {
+                id: "negacoes-repetidas",
+                tipo: "Negações repetidas",
+                usuario: "Juliana Prado",
+                quantidade: "7 tentativas negadas",
+                quando: "03/11 08:47",
+                status: "Aguardando tratamento",
+              },
+              {
+                id: "consultas-denuncias",
+                tipo: "Consultas seguidas a denúncias",
+                usuario: "Usuário de Empresa 1/MG",
+                quantidade: "12 consultas em 40 min",
+                quando: "03/11 09:30",
+                status: "Bloqueio automático aplicado",
+              },
+            ];
+
+            return (
+              <div className="int-page">
+                <div className="int-page-head">
+                  <div>
+                    <h1>Alertas de segurança</h1>
+                    <p className="field-hint" style={{ margin: "4px 0 0" }}>
+                      Exibe usuário, tipo e quantidade (nunca protocolo nem conteúdo de denúncia).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => {
+                      setG2IncidentDesc("Acesso indevido detectado em lote de exportação.");
+                      setG2IncidentError("");
+                      setModal("incidenteAnpd");
+                    }}
+                  >
+                    Registrar incidente (ANPD · 3 dias úteis)
+                  </button>
                 </div>
-              )}
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                {[
-                  [
-                    "Exportação em massa",
-                    "Diego Martins exportou 6.420 registros em 4 minutos",
-                    "03/11 10:14",
-                    "Bloqueio automático aplicado",
-                  ],
-                  [
-                    "Consultas seguidas a denúncias sigilosas",
-                    "Usuário de Empresa 1/MG abriu 12 denúncias em 40 minutos",
-                    "03/11 09:30",
-                    "Bloqueio automático aplicado",
-                  ],
-                  [
-                    "Acesso fora do horário",
-                    "Carlos Eduardo Pinto acessou às 02:14",
-                    "03/11 02:14",
-                    "Aguardando justificativa",
-                  ],
-                ].map(([t, d, w, s]) => {
-                  const treated = g2TreatedAlerts.includes(t);
-                  return (
-                    <article className="int-card int-toolbar" key={t}>
-                      <div>
-                        <b>{t}</b> <span className="field-hint">· {w}</span>
-                        <p style={{ margin: "4px 0" }}>{d}</p>
-                        <span className="field-hint">{treated ? "Tratado com justificativa" : s}</span>
+
+                {g2Incidents.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {g2Incidents.map((inc, idx) => (
+                      <div className="int-alert warn" key={idx} style={{ justifyContent: "space-between" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span className="material-symbols-outlined">warning</span>
+                          <span>
+                            <b>Incidente registrado (RN-46):</b> {inc.title} · prazo de comunicação ANPD/titulares:{" "}
+                            <b>{inc.deadline}</b>
+                          </span>
+                        </div>
+                        <span className="int-sem y">
+                          <i /> Contagem: {inc.businessDaysLeft} dias úteis
+                        </span>
                       </div>
-                      {treated ? (
-                        <span className="int-badge green">Tratado</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button primary compact"
-                          onClick={() => {
-                            setG2ActiveAlert(t);
-                            setModal("tratarAlerta");
-                          }}
-                        >
-                          Tratar
-                        </button>
-                      )}
-                    </article>
-                  );
-                })}
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  {auditorAlerts.map((al) => {
+                    const treated = g2TreatedAlerts[al.tipo];
+                    return (
+                      <article className="int-card int-toolbar" key={al.id}>
+                        <div>
+                          <b>{al.tipo}</b> <span className="field-hint">· {al.quando}</span>
+                          <p style={{ margin: "4px 0", fontSize: "13.5px" }}>
+                            <b>Usuário:</b> {al.usuario} · <b>Quantidade:</b> {al.quantidade}
+                          </p>
+                          <span className="field-hint">
+                            {treated
+                              ? `${treated.decision} — ${treated.justification}`
+                              : al.status}
+                          </span>
+                        </div>
+                        {treated ? (
+                          <span className="int-badge green">Tratado</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button primary compact"
+                            onClick={() => {
+                              setG2ActiveAlert(al.tipo);
+                              setG2AlertDecision("Justificado: manter bloqueio até revisão");
+                              setG2AlertJustification("");
+                              setG2AlertError("");
+                              setModal("tratarAlerta");
+                            }}
+                          >
+                            Tratar
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {screen === "G3" && (
             <div className="int-page">
@@ -4984,10 +5727,33 @@ export function InternalSystem({
           )}
 
           {screen === "C1" && (
-            <div className="int-page">
+            <div className="int-page adm-gforms-backend-shell">
+              <dialog
+                open
+                className="adm-backend-floating-dialog"
+                aria-labelledby="c1-mvp-title"
+              >
+                <div className="adm-backend-floating-head">
+                  <div className="adm-backend-floating-title-wrap">
+                    <span className="material-symbols-outlined adm-backend-floating-icon" aria-hidden="true">
+                      block
+                    </span>
+                    <h2 id="c1-mvp-title">Fora do MVP</h2>
+                  </div>
+                </div>
+                <p className="adm-backend-floating-body">
+                  A página <strong>Campanhas de e-mail (C1)</strong> está desativada e marcada como{" "}
+                  <strong>fora do MVP</strong>.
+                </p>
+              </dialog>
+
+              <div className="adm-gforms-backend-disabled" aria-disabled="true" inert style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
               <div className="int-page-head">
                 <div>
-                  <h1>Campanhas de e-mail</h1>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <h1>Campanhas de e-mail</h1>
+                    <span className="adm-backend-tag">Fora do MVP</span>
+                  </div>
                   <p className="field-hint" style={{ marginTop: "4px" }}>
                     Disparos manuais e automáticos ao público, na identidade visual da Empresa 1. Quem
                     não autorizou contato fica fora.
@@ -5477,6 +6243,7 @@ export function InternalSystem({
                   </section>
                 </div>
               )}
+              </div>
             </div>
           )}
 
@@ -5613,6 +6380,9 @@ export function InternalSystem({
                 {modal === "duplaCustodia" && "Pedir acesso · dupla autorização"}
                 {modal === "tratarAlerta" && `Tratar alerta · ${g2ActiveAlert}`}
                 {modal === "incidenteAnpd" && "Registrar incidente de segurança (ANPD · RN-46)"}
+                {modal === "descartarFila" && `Descartar mensagem · ${g2DiscardTargetId}`}
+                {modal === "marcarMelhoria" && "Marcar melhoria · 2026-000123"}
+                {modal === "novoPlanoAcao" && "Novo plano de ação"}
               </h3>
               <button
                 type="button"
@@ -5784,11 +6554,12 @@ export function InternalSystem({
                     Minuta enviada por Rafael Lima em 03/11 às 08:40. Edite antes de enviar ao
                     manifestante.
                   </p>
-                  <textarea
-                    rows={6}
-                    defaultValue={
-                      "Olá, Carla.\n\nA Unidade de Capacitação da Empresa 1/GO confirmou que sua vaga na turma Empretec de 18 a 23/11 foi garantida. O valor não será cobrado de novo e a confirmação foi enviada para o seu e-mail.\n\nPedimos desculpas pela demora no retorno da Central.\n\nOuvidoria Empresa 1/GO"
-                    }
+                  <RichTextEditor
+                    resetKey="o4-minuta"
+                    value={o4MinutaHtml}
+                    onChange={setO4MinutaHtml}
+                    ariaLabel="Revisão da minuta"
+                    minHeight={150}
                   />
                 </>
               )}
@@ -5901,13 +6672,18 @@ export function InternalSystem({
 
               {modal === "encerrar" && (
                 <>
-                  <label>
-                    Resposta conclusiva ao manifestante
-                    <textarea
-                      rows={4}
-                      defaultValue="Prezada Carla, confirmamos a sua vaga na turma de 18 a 23/11 e o comprovante de matrícula já está disponível."
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 600, marginBottom: "6px" }}>
+                      Resposta conclusiva ao manifestante
+                    </div>
+                    <RichTextEditor
+                      resetKey="o4-encerrar"
+                      value={o4FinalResponseHtml}
+                      onChange={setO4FinalResponseHtml}
+                      ariaLabel="Resposta conclusiva ao manifestante"
+                      minHeight={130}
                     />
-                  </label>
+                  </div>
                   <label>
                     Canal de envio
                     <select defaultValue="E-mail (carla.mendes@gmail.com)">
@@ -5944,10 +6720,18 @@ export function InternalSystem({
                     Assunto
                     <input defaultValue="Protocolo 2026-000123 · Atualização do atendimento" />
                   </label>
-                  <label>
-                    Mensagem
-                    <textarea rows={4} placeholder="Escreva a mensagem ao manifestante..." />
-                  </label>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 600, marginBottom: "6px" }}>
+                      Mensagem
+                    </div>
+                    <RichTextEditor
+                      resetKey="o4-email"
+                      value={o4EmailHtml}
+                      onChange={setO4EmailHtml}
+                      ariaLabel="Mensagem ao manifestante"
+                      minHeight={130}
+                    />
+                  </div>
                 </>
               )}
 
@@ -6148,7 +6932,10 @@ export function InternalSystem({
                 <>
                   <label>
                     Decisão
-                    <select defaultValue="Justificado: manter bloqueio até revisão">
+                    <select
+                      value={g2AlertDecision}
+                      onChange={(e) => setG2AlertDecision(e.target.value)}
+                    >
                       <option>Justificado: desbloquear</option>
                       <option>Justificado: manter bloqueio até revisão</option>
                       <option>Uso indevido: encaminhar à Comissão de Ética</option>
@@ -6158,9 +6945,18 @@ export function InternalSystem({
                     Justificativa <span className="req-star">*</span>
                     <textarea
                       rows={3}
-                      defaultValue="Exportação para relatório anual sem autorização prévia. Manter bloqueio até confirmação do gestor."
+                      required
+                      placeholder="Informe a justificativa do tratamento deste alerta…"
+                      value={g2AlertJustification}
+                      onChange={(e) => {
+                        setG2AlertJustification(e.target.value);
+                        setG2AlertError("");
+                      }}
                     />
                   </label>
+                  {g2AlertError && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{g2AlertError}</p>
+                  )}
                 </>
               )}
 
@@ -6170,7 +6966,12 @@ export function InternalSystem({
                     Descrição do incidente com dados pessoais <span className="req-star">*</span>
                     <textarea
                       rows={3}
-                      defaultValue="Acesso indevido detectado em lote de exportação."
+                      required
+                      value={g2IncidentDesc}
+                      onChange={(e) => {
+                        setG2IncidentDesc(e.target.value);
+                        setG2IncidentError("");
+                      }}
                     />
                   </label>
                   <label>
@@ -6183,6 +6984,163 @@ export function InternalSystem({
                   <p className="field-hint" style={{ margin: 0 }}>
                     Prazo legal de comunicação à ANPD e aos titulares: <b>3 dias úteis</b> (RN-46).
                   </p>
+                  {g2IncidentError && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{g2IncidentError}</p>
+                  )}
+                </>
+              )}
+
+              {modal === "descartarFila" && (
+                <>
+                  <p style={{ margin: 0, fontSize: "13.5px", color: "#475569" }}>
+                    A mensagem <b>{g2DiscardTargetId}</b> será removida da fila de reprocessamento.
+                  </p>
+                  <label>
+                    Justificativa <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      required
+                      placeholder="Informe o motivo do descarte…"
+                      value={g2DiscardReason}
+                      onChange={(e) => {
+                        setG2DiscardReason(e.target.value);
+                        setG2DiscardError("");
+                      }}
+                    />
+                  </label>
+                  {g2DiscardError && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{g2DiscardError}</p>
+                  )}
+                </>
+              )}
+
+              {modal === "marcarMelhoria" && (
+                <>
+                  <div className="privacy-type-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                    <button
+                      type="button"
+                      className={o4ImprovTipo === "Pontual" ? "selected" : ""}
+                      onClick={() => setO4ImprovTipo("Pontual")}
+                    >
+                      <strong>Pontual</strong>
+                      <span>Ajuste específico no atendimento</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={o4ImprovTipo === "Estruturante" ? "selected" : ""}
+                      onClick={() => setO4ImprovTipo("Estruturante")}
+                    >
+                      <strong>Estruturante</strong>
+                      <span>Mudança de processo ou sistema</span>
+                    </button>
+                  </div>
+                  <label>
+                    Tema <span className="req-star">*</span>
+                    <input
+                      value={o4ImprovTema}
+                      placeholder="Ex.: Confirmação de inscrição"
+                      onChange={(e) => {
+                        setO4ImprovTema(e.target.value);
+                        setO4ImprovErr("");
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Descrição curta <span className="req-star">*</span>
+                    <textarea
+                      rows={3}
+                      placeholder="Descreva brevemente a oportunidade de melhoria identificada…"
+                      value={o4ImprovDesc}
+                      onChange={(e) => {
+                        setO4ImprovDesc(e.target.value);
+                        setO4ImprovErr("");
+                      }}
+                    />
+                  </label>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    O caso fica marcado internamente como <b>“gerou melhoria”</b>. O cidadão não vê esta marcação.
+                  </p>
+                  {o4ImprovErr && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{o4ImprovErr}</p>
+                  )}
+                </>
+              )}
+
+              {modal === "novoPlanoAcao" && (
+                <>
+                  <label>
+                    O que fazer <span className="req-star">*</span>
+                    <input
+                      placeholder="Ex.: Automatizar envio de comprovante de matrícula"
+                      value={o5NewPlanAcao}
+                      onChange={(e) => {
+                        setO5NewPlanAcao(e.target.value);
+                        setO5NewPlanErr("");
+                      }}
+                    />
+                  </label>
+                  <div className="int-grid-2">
+                    <label>
+                      Responsável <span className="req-star">*</span>
+                      <input
+                        value={o5NewPlanResp}
+                        onChange={(e) => setO5NewPlanResp(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Prazo <span className="req-star">*</span>
+                      <input
+                        value={o5NewPlanPrazo}
+                        onChange={(e) => setO5NewPlanPrazo(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Status
+                    <select
+                      value={o5NewPlanStatus}
+                      onChange={(e) =>
+                        setO5NewPlanStatus(
+                          e.target.value as "Não iniciado" | "Em andamento" | "Concluído"
+                        )
+                      }
+                    >
+                      <option value="Não iniciado">Não iniciado</option>
+                      <option value="Em andamento">Em andamento</option>
+                      <option value="Concluído">Concluído</option>
+                    </select>
+                  </label>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 600, marginBottom: "6px" }}>
+                      Manifestações vinculadas
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      {o5MarkedItems.map((item) => {
+                        const checked = o5NewPlanProts.includes(item.prot);
+                        return (
+                          <label key={item.prot} className="retaliation-check" style={{ margin: 0 }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setO5NewPlanProts((prev) =>
+                                  e.target.checked
+                                    ? [...prev, item.prot]
+                                    : prev.filter((p) => p !== item.prot)
+                                )
+                              }
+                            />
+                            <span>
+                              <b>{item.prot}</b> · {item.tema} ({item.tipo})
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {o5NewPlanErr && (
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--red)" }}>{o5NewPlanErr}</p>
+                  )}
                 </>
               )}
 
@@ -6392,16 +7350,112 @@ export function InternalSystem({
                       setD2CustodyApproved(true);
                       setD2ActionMsg("Dupla custódia aprovada por 8 horas (RN-35).");
                     } else if (m === "tratarAlerta") {
-                      setG2TreatedAlerts((prev) => [...prev, g2ActiveAlert]);
+                      if (!g2AlertJustification.trim()) {
+                        setG2AlertError("Informe a justificativa obrigatória para tratar o alerta.");
+                        setModal("tratarAlerta");
+                        return;
+                      }
+                      setG2TreatedAlerts((prev) => ({
+                        ...prev,
+                        [g2ActiveAlert]: {
+                          decision: g2AlertDecision,
+                          justification: g2AlertJustification.trim(),
+                        },
+                      }));
                     } else if (m === "incidenteAnpd") {
+                      if (!g2IncidentDesc.trim()) {
+                        setG2IncidentError("Informe a descrição do incidente.");
+                        setModal("incidenteAnpd");
+                        return;
+                      }
                       setG2Incidents((prev) => [
                         {
-                          title: "Incidente com dados pessoais",
+                          title: g2IncidentDesc.trim(),
                           date: "24/11/2026",
                           deadline: "27/11/2026 (3 dias úteis)",
+                          businessDaysLeft: 3,
                         },
                         ...prev,
                       ]);
+                    } else if (m === "descartarFila") {
+                      if (!g2DiscardReason.trim()) {
+                        setG2DiscardError("Informe a justificativa obrigatória para descartar.");
+                        setModal("descartarFila");
+                        return;
+                      }
+                      setG2FailedQueue((prev) =>
+                        prev.map((item) =>
+                          item.id === g2DiscardTargetId
+                            ? {
+                                ...item,
+                                status: "Descartada",
+                                justificativa: g2DiscardReason.trim(),
+                              }
+                            : item
+                        )
+                      );
+                    } else if (m === "marcarMelhoria") {
+                      if (!o4ImprovTema.trim() || !o4ImprovDesc.trim()) {
+                        setO4ImprovErr("Preencha o tema e a descrição curta da melhoria.");
+                        setModal("marcarMelhoria");
+                        return;
+                      }
+                      const nextImprov = {
+                        tipo: o4ImprovTipo,
+                        tema: o4ImprovTema.trim(),
+                        descricao: o4ImprovDesc.trim(),
+                      };
+                      setO4Improvement(nextImprov);
+                      setO5MarkedItems((prev) => {
+                        const rest = prev.filter((p) => p.prot !== "2026-000123");
+                        return [
+                          {
+                            prot: "2026-000123",
+                            tipo: nextImprov.tipo,
+                            tema: nextImprov.tema,
+                            descricao: nextImprov.descricao,
+                            unidade: unit,
+                            plano: "Confirmar inscrição em até 48 h",
+                            marcadaEm: "03/11/2026",
+                          },
+                          ...rest,
+                        ];
+                      });
+                    } else if (m === "novoPlanoAcao") {
+                      if (!o5NewPlanAcao.trim() || !o5NewPlanResp.trim() || !o5NewPlanPrazo.trim()) {
+                        setO5NewPlanErr("Preencha o que fazer, o responsável e o prazo.");
+                        setModal("novoPlanoAcao");
+                        return;
+                      }
+                      const acao = o5NewPlanAcao.trim();
+                      setO5ActionPlans((prev) => [
+                        {
+                          id: `plan-${Date.now()}`,
+                          acao,
+                          status: o5NewPlanStatus,
+                          tipo: "Estruturante",
+                          tema: "Melhoria contínua",
+                          responsavel: o5NewPlanResp.trim(),
+                          prazo: o5NewPlanPrazo.trim(),
+                          manifestacoes: o5NewPlanProts,
+                          progresso:
+                            o5NewPlanStatus === "Concluído"
+                              ? "100%"
+                              : o5NewPlanStatus === "Em andamento"
+                                ? "60%"
+                                : "0%",
+                        },
+                        ...prev,
+                      ]);
+                      if (o5NewPlanProts.length > 0) {
+                        setO5MarkedItems((prev) =>
+                          prev.map((item) =>
+                            o5NewPlanProts.includes(item.prot)
+                              ? { ...item, plano: acao }
+                              : item
+                          )
+                        );
+                      }
                     }
                   }}
                 >

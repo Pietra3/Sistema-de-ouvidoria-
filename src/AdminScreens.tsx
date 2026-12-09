@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { TablePagination } from "./TablePagination";
+import { RichTextEditor } from "./RichTextEditor";
 
 type OrgUnit = {
   id: string;
@@ -703,6 +704,36 @@ function diffA3Flow(a: A3FlowConfig, b: A3FlowConfig): Array<{ tipo: "Entrou" | 
   return out;
 }
 
+function getContrastRatioWithWhite(hex: string): number {
+  const clean = hex.replace("#", "").trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return 1;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return (1 + 0.05) / (L + 0.05);
+}
+
+const A4_TEMPLATE_CATALOG: Array<{
+  name: string;
+  audience: "Cidadão" | "Interlocutor" | "Denunciante";
+  trigger: string;
+}> = [
+  { name: "Abertura do protocolo", audience: "Cidadão", trigger: "Evento CONFIRMAR_TRIAGEM / Abertura" },
+  { name: "Pedido de complemento", audience: "Cidadão", trigger: "Evento PEDIR_COMPLEMENTO" },
+  { name: "Cobrança de complemento", audience: "Cidadão", trigger: "Status Aguardando manifestante" },
+  { name: "Resposta final e pesquisa", audience: "Cidadão", trigger: "Evento ENCERRAR" },
+  { name: "Encaminhamento", audience: "Interlocutor", trigger: "Evento ENCAMINHAR" },
+  { name: "Convite de acesso", audience: "Interlocutor", trigger: "Convite de usuário temporário" },
+  { name: "Lembrete 3 dias antes", audience: "Interlocutor", trigger: "Cobrança de SLA" },
+  { name: "Prazo vencido", audience: "Interlocutor", trigger: "Vencimento de SLA" },
+  { name: "Encaminhamento cancelado", audience: "Interlocutor", trigger: "Cancelamento de encaminhamento" },
+  { name: "Demanda encerrada", audience: "Interlocutor", trigger: "Status Encerrada / Link expirado" },
+  { name: "Denunciante: recebimento", audience: "Denunciante", trigger: "Abertura de denúncia" },
+  { name: "Denunciante: conclusão", audience: "Denunciante", trigger: "Encerramento da apuração (D3)" },
+];
+
 export function AdminScreens({
   screen,
   setScreen,
@@ -716,6 +747,29 @@ export function AdminScreens({
   const [a2Tab, setA2Tab] = useState<"c" | "t" | "n" | "m" | "x">("c");
   const [a3Tab, setA3Tab] = useState<"f" | "p" | "c" | "d">("f");
   const [a4Selected, setA4Selected] = useState("Abertura do protocolo");
+  const [a4Tab, setA4Tab] = useState<"modelos" | "identidade" | "dominios">("modelos");
+  const [a4AudienceFilter, setA4AudienceFilter] = useState<string>("Todos");
+  const [a4Search, setA4Search] = useState("");
+  const [a4Zoom, setA4Zoom] = useState<85 | 100 | 115>(100);
+  const [a4ShowPreview, setA4ShowPreview] = useState(true);
+  const [a4SavedBanner, setA4SavedBanner] = useState("");
+  const [a4BrandName, setA4BrandName] = useState("Empresa 1 · Ouvidoria");
+  const [a4LogoLight, setA4LogoLight] = useState("logo-claro.png");
+  const [a4LogoDark, setA4LogoDark] = useState("logo-escuro.png");
+  const [a4Favicon, setA4Favicon] = useState("favicon.png");
+  const [a4LogoError, setA4LogoError] = useState("");
+  const [a4PrimaryColor, setA4PrimaryColor] = useState("#0E4A3B");
+  const [a4SecondaryColor, setA4SecondaryColor] = useState("#1E293B");
+  const [a4FooterText, setA4FooterText] = useState(
+    "Ouvidoria e Canal de Denúncias · Atendimento conforme LGPD (Lei 13.709/2018)."
+  );
+  const [a4PreviewChannel, setA4PreviewChannel] = useState<"portal" | "login" | "email">("portal");
+  const [a4IdentityMsg, setA4IdentityMsg] = useState("");
+  const [a4EmbedDomains, setA4EmbedDomains] = useState<string[]>([
+    "https://www.empresa1.com.br",
+    "https://portal.empresa1.com.br",
+  ]);
+  const [a4NewDomain, setA4NewDomain] = useState("");
   const [a6Tab, setA6Tab] = useState<"i" | "a">("i");
   const [a7Step, setA7Step] = useState<1 | 2 | 3>(1);
   const [userSearch, setUserSearch] = useState("");
@@ -927,6 +981,20 @@ export function AdminScreens({
     Operador: true,
     "Interlocutor e temporário (configurável)": false,
   });
+  const [a5Tab, setA5Tab] = useState<
+    "sessao" | "mfa" | "conflito" | "lgpd" | "legais" | "desvios"
+  >("sessao");
+  const [a5SavedMsg, setA5SavedMsg] = useState<string>("");
+  const [a5CustodyHours, setA5CustodyHours] = useState<number>(8);
+  const [a5ConflictRules, setA5ConflictRules] = useState<
+    Array<{ id: string; alvo: string; regra: string }>
+  >([
+    { id: "cf-1", alvo: "Marcos A. Ferreira · Empresa 1/BA", regra: "Não vê denúncias da Unidade de Compras BA" },
+    { id: "cf-2", alvo: "Membros da Comissão de Ética da UF", regra: "Não veem denúncias da própria unidade" },
+  ]);
+  const [a5NewConflictTarget, setA5NewConflictTarget] = useState<string>("");
+  const [a5NewConflictRule, setA5NewConflictRule] = useState<string>("");
+  const [a5EliminationApproved, setA5EliminationApproved] = useState<string[]>([]);
   // Referência e controle do pop-up flutuante de aviso da aba "Construtor de formulário" (apenas back-end)
   const formBuilderPopupRef = useRef<HTMLDialogElement | null>(null);
   const [formBuilderPopupMinimized, setFormBuilderPopupMinimized] = useState(false);
@@ -5019,164 +5087,804 @@ export function AdminScreens({
   }
 
   if (screen === "A4") {
-    const templates = [
-      "Abertura do protocolo",
-      "Pedido de complemento",
-      "Resposta final e pesquisa",
-      "Cobrança de complemento",
-      "Encaminhamento",
-      "Lembrete 3 dias antes",
-      "Prazo vencido",
-      "Denunciante: recebimento",
-    ];
+    const q = a4Search.trim().toLowerCase();
+    const filteredTemplates = A4_TEMPLATE_CATALOG.filter((t) => {
+      const matchAudience = a4AudienceFilter === "Todos" || t.audience === a4AudienceFilter;
+      const matchQuery =
+        !q ||
+        t.name.toLowerCase().includes(q) ||
+        t.trigger.toLowerCase().includes(q) ||
+        t.audience.toLowerCase().includes(q);
+      return matchAudience && matchQuery;
+    });
+    const activeTplMeta =
+      A4_TEMPLATE_CATALOG.find((t) => t.name === a4Selected) ?? A4_TEMPLATE_CATALOG[0];
+    const currentTpl = a4Templates[a4Selected] ?? {
+      subject: `${a4Selected} · {{protocolo}}`,
+      body: `<p>Olá, <strong>{{nome}}</strong>.</p><p>Atualização referente ao modelo <strong>${a4Selected}</strong> do protocolo <strong>{{protocolo}}</strong> (prazo: {{prazo}}).</p><p>Acesse: {{link}}</p><p>${a4BrandName}</p>`,
+    };
+    const renderPreviewHtml = (txt: string) =>
+      txt
+        .replace(/\{\{nome\}\}/g, "Carla Mendes de Souza")
+        .replace(/\{\{protocolo\}\}/g, "2026-000123")
+        .replace(/\{\{prazo\}\}/g, "11/11/2026")
+        .replace(/\{\{link_acompanhamento\}\}/g, "ouvidoria.empresa1.com.br/acompanhar")
+        .replace(/\{\{link\}\}/g, "ouvidoria.empresa1.com.br/acompanhar");
+
+    const primaryContrast = getContrastRatioWithWhite(a4PrimaryColor);
+    const secondaryContrast = getContrastRatioWithWhite(a4SecondaryColor);
+    const hasContrastError = primaryContrast < 4.5 || secondaryContrast < 4.5;
+
+    const handlePngUpload = (
+      file: File | undefined,
+      setter: (name: string) => void,
+      fieldLabel: string
+    ) => {
+      if (!file) return;
+      if (file.type !== "image/png" && !file.name.toLowerCase().endsWith(".png")) {
+        setA4LogoError(`${fieldLabel}: envie apenas arquivos no formato PNG (.png).`);
+        return;
+      }
+      setA4LogoError("");
+      setter(file.name);
+    };
+
     return (
       <div className="int-page">
         <div className="int-page-head">
           <div>
-            <h1>Textos e notificações</h1>
+            <h1>Textos, notificações e identidade visual</h1>
           </div>
         </div>
 
-        <div className="adm-a4-grid">
-          <section className="int-card" style={{ padding: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
-            <span className="adm-section-label">MODELOS</span>
-            {templates.map((t) => (
+        {/* Barra superior estilo Word + Canva */}
+        <div className="a4-studio-topbar">
+          <div className="a4-mode-pills" role="tablist" aria-label="Modos de edição">
+            {(
+              [
+                ["modelos", "article", "Modelos de texto"],
+                ["identidade", "palette", "Identidade visual"],
+                ["dominios", "language", "Domínios que podem embutir"],
+              ] as const
+            ).map(([k, icon, l]) => (
               <button
-                key={t}
+                key={k}
                 type="button"
-                className={a4Selected === t ? "adm-tree-node selected" : "adm-tree-node"}
-                onClick={() => setA4Selected(t)}
+                role="tab"
+                aria-selected={a4Tab === k}
+                className={`a4-mode-pill ${a4Tab === k ? "active" : ""}`}
+                onClick={() => {
+                  setA4Tab(k);
+                  setA4IdentityMsg("");
+                  setA4SavedBanner("");
+                }}
               >
-                {t}
+                <span className="material-symbols-outlined" style={{ fontSize: "17px" }}>
+                  {icon}
+                </span>
+                <span>{l}</span>
               </button>
             ))}
-          </section>
+          </div>
 
-          {(() => {
-            const currentTpl = a4Templates[a4Selected] ?? {
-              subject: `${a4Selected} · {{protocolo}}`,
-              body: `Olá, {{nome}}.\n\nAtualização referente ao modelo "${a4Selected}" do protocolo {{protocolo}} (prazo: {{prazo}}).\n\nAcompanhe em {{link_acompanhamento}}.\n\nOuvidoria Empresa 1`,
-            };
-            const renderPreview = (txt: string) =>
-              txt
-                .replace(/\{\{nome\}\}/g, "Carla Mendes de Souza")
-                .replace(/\{\{protocolo\}\}/g, "2026-000123")
-                .replace(/\{\{prazo\}\}/g, "11/11/2026")
-                .replace(/\{\{link_acompanhamento\}\}/g, "ouvidoria.empresa1.com.br/acompanhar");
-            return (
-              <>
-                <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <div className="int-toolbar">
-                    <h3 style={{ margin: 0 }}>{a4Selected}</h3>
-                    <span className="int-test-badge">T13</span>
+          {a4Tab !== "dominios" && (
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              {a4Tab === "modelos" && (
+                <button
+                  type="button"
+                  className={`a3-chip ${a4ShowPreview ? "on" : ""}`}
+                  onClick={() => setA4ShowPreview((v) => !v)}
+                >
+                  {a4ShowPreview ? "Ocultar pré-visualização" : "Mostrar pré-visualização"}
+                </button>
+              )}
+
+              <div className="a4-zoom-group" aria-label="Zoom do documento">
+                {([85, 100, 115] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    className={`a4-zoom-btn ${a4Zoom === z ? "active" : ""}`}
+                    onClick={() => setA4Zoom(z)}
+                  >
+                    {z}%
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="button primary compact"
+                disabled={a4Tab === "identidade" && hasContrastError}
+                onClick={() => {
+                  if (a4Tab === "modelos") {
+                    setA4SavedBanner(`Modelo "${a4Selected}" salvo.`);
+                  } else {
+                    setA4IdentityMsg("Identidade visual salva com sucesso.");
+                  }
+                }}
+              >
+                {a4Tab === "modelos" ? "Salvar modelo" : "Salvar identidade visual"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {a4SavedBanner && a4Tab === "modelos" && (
+          <div role="status" className="a3-banner-ok">
+            {a4SavedBanner}
+          </div>
+        )}
+
+        {a4Tab === "modelos" && (
+          <div className={`a4-studio-shell ${a4ShowPreview ? "" : "no-preview"}`}>
+            {/* Painel esquerdo estilo Canva: busca, filtros de público e lista de modelos */}
+            <aside className="a4-drawer" aria-label="Catálogo de modelos">
+              <span className="adm-section-label">MODELOS E EVENTOS</span>
+              <input
+                type="search"
+                aria-label="Buscar modelo"
+                placeholder="Buscar modelo ou evento..."
+                value={a4Search}
+                onChange={(e) => setA4Search(e.target.value)}
+              />
+              <div className="a4-drawer-chips">
+                {["Todos", "Cidadão", "Interlocutor", "Denunciante"].map((aud) => (
+                  <button
+                    key={aud}
+                    type="button"
+                    className={`a3-chip ${a4AudienceFilter === aud ? "on" : ""}`}
+                    onClick={() => setA4AudienceFilter(aud)}
+                  >
+                    {aud}
+                  </button>
+                ))}
+              </div>
+
+              <span className="adm-section-label" style={{ marginTop: "4px" }}>
+                DISPONÍVEIS ({filteredTemplates.length})
+              </span>
+              <div className="a4-tpl-list">
+                {filteredTemplates.map((t) => (
+                  <button
+                    key={t.name}
+                    type="button"
+                    className={`a4-tpl-card ${a4Selected === t.name ? "selected" : ""}`}
+                    onClick={() => {
+                      setA4Selected(t.name);
+                      setA4SavedBanner("");
+                    }}
+                  >
+                    <span className="a4-tpl-card-title">{t.name}</span>
+                    <div className="a4-tpl-card-meta">
+                      <span>{t.trigger}</span>
+                      <span className="int-badge green" style={{ fontSize: "10px", padding: "1px 6px" }}>
+                        {t.audience}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+                {filteredTemplates.length === 0 && (
+                  <p className="field-hint" style={{ margin: "8px 0" }}>
+                    Nenhum modelo encontrado para "{a4Search}".
+                  </p>
+                )}
+              </div>
+            </aside>
+
+            {/* Área central estilo Word + Canva: mesa neutra com folha de documento */}
+            <main className="a4-canvas-desk">
+              <div className="a4-word-ribbon">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                  <div>
+                    <strong style={{ fontSize: "14px", color: "#0f172a" }}>{a4Selected}</strong>
+                    <div className="field-hint">
+                      Público: <b>{activeTplMeta.audience}</b> · {activeTplMeta.trigger}
+                    </div>
                   </div>
-                  <label>
-                    Quando enviar
-                    <select defaultValue="Registro da manifestação (abertura)">
-                      <option>Registro da manifestação (abertura)</option>
-                      <option>Evento ENCAMINHAR</option>
-                      <option>Evento PEDIR_COMPLEMENTO</option>
-                      <option>Evento ENCERRAR</option>
-                    </select>
-                  </label>
-                  <label>
-                    Assunto
-                    <input
-                      value={currentTpl.subject}
-                      onChange={(e) =>
-                        setA4Templates((prev) => ({
-                          ...prev,
-                          [a4Selected]: { ...currentTpl, subject: e.target.value },
-                        }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    Texto
-                    <textarea
-                      rows={7}
+                  <span className="int-badge green">{activeTplMeta.audience}</span>
+                </div>
+
+                <div className="a4-word-subject-row">
+                  <label htmlFor="a4-subject-input">Assunto:</label>
+                  <input
+                    id="a4-subject-input"
+                    value={currentTpl.subject}
+                    onChange={(e) =>
+                      setA4Templates((prev) => ({
+                        ...prev,
+                        [a4Selected]: { ...currentTpl, subject: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div
+                className="a4-word-sheet-wrap"
+                style={{ transform: `scale(${a4Zoom / 100})` }}
+              >
+                <div className="a4-word-sheet">
+                  <div className="a4-word-sheet-header" style={{ background: a4PrimaryColor }}>
+                    <strong>{a4BrandName}</strong>
+                    <span style={{ fontSize: "11.5px", opacity: 0.9 }}>{a4LogoDark}</span>
+                  </div>
+
+                  <div className="a4-word-sheet-body">
+                    <RichTextEditor
+                      resetKey={a4Selected}
                       value={currentTpl.body}
-                      onChange={(e) =>
+                      ariaLabel={`Texto do modelo ${a4Selected}`}
+                      minHeight={280}
+                      onChange={(html) =>
                         setA4Templates((prev) => ({
                           ...prev,
-                          [a4Selected]: { ...currentTpl, body: e.target.value },
+                          [a4Selected]: { ...currentTpl, body: html },
                         }))
                       }
                     />
+                  </div>
+
+                  <div className="a4-word-sheet-footer">{a4FooterText}</div>
+                </div>
+              </div>
+            </main>
+
+            {/* Inspetor direito estilo Canva: pré-visualização ao vivo com variáveis preenchidas */}
+            {a4ShowPreview && (
+              <aside className="a4-inspector" aria-label="Pré-visualização ao vivo">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span className="adm-section-label">PRÉ-VISUALIZAÇÃO AO VIVO</span>
+                  <span className="field-hint">Dados de exemplo</span>
+                </div>
+
+                <div className="a4-preview-box">
+                  <div
+                    style={{
+                      padding: "10px 14px",
+                      background: "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                      fontSize: "12.5px",
+                    }}
+                  >
+                    <b>Assunto:</b> {renderPreviewHtml(currentTpl.subject)}
+                  </div>
+                  <div
+                    style={{
+                      padding: "10px 14px",
+                      background: a4PrimaryColor,
+                      color: "#fff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <b>{a4BrandName}</b>
+                  </div>
+                  <div
+                    style={{ padding: "14px", fontSize: "13px", lineHeight: 1.55 }}
+                    dangerouslySetInnerHTML={{ __html: renderPreviewHtml(currentTpl.body) }}
+                  />
+                  <div className="a4-preview-foot">{a4FooterText}</div>
+                </div>
+
+                <div className="a4-swatch-card">
+                  <span className="adm-section-label">VARIÁVEIS SUBSTITUÍDAS</span>
+                  <div style={{ fontSize: "12px", color: "#475569", display: "grid", gap: "4px" }}>
+                    <div><code>{"{{nome}}"}</code> → Carla Mendes de Souza</div>
+                    <div><code>{"{{protocolo}}"}</code> → 2026-000123</div>
+                    <div><code>{"{{prazo}}"}</code> → 11/11/2026</div>
+                    <div><code>{"{{link}}"}</code> → ouvidoria.empresa1.com.br/acompanhar</div>
+                  </div>
+                </div>
+              </aside>
+            )}
+          </div>
+        )}
+
+        {a4Tab === "identidade" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {a4IdentityMsg && (
+              <div role="status" className="a3-banner-ok">
+                {a4IdentityMsg}
+              </div>
+            )}
+
+            {hasContrastError && (
+              <div role="alert" className="int-card a3-validation-err">
+                <h3 style={{ margin: 0, color: "var(--red)" }}>
+                  Erro de contraste mínimo (4,5:1)
+                </h3>
+                <p style={{ margin: 0, fontSize: "13.5px", color: "#7f1d1d" }}>
+                  {primaryContrast < 4.5 &&
+                    `Cor primária (${a4PrimaryColor}) tem contraste ${primaryContrast.toFixed(2)}:1 com texto branco. `}
+                  {secondaryContrast < 4.5 &&
+                    `Cor secundária (${a4SecondaryColor}) tem contraste ${secondaryContrast.toFixed(2)}:1 com texto branco. `}
+                  Escolha cores com contraste igual ou superior a 4,5:1.
+                </p>
+              </div>
+            )}
+
+            {a4LogoError && (
+              <div role="alert" className="int-card a3-validation-err">
+                <p style={{ margin: 0, fontSize: "13.5px", color: "#7f1d1d" }}>{a4LogoError}</p>
+              </div>
+            )}
+
+            <div className="a4-brand-shell">
+              {/* Painel esquerdo estilo Brand Kit do Canva */}
+              <aside className="a4-drawer" style={{ gap: "14px" }} aria-label="Kit de Marca">
+                <span className="adm-section-label">KIT DE MARCA</span>
+
+                <label>
+                  Nome exibido <span className="req-star">*</span>
+                  <input
+                    value={a4BrandName}
+                    onChange={(e) => setA4BrandName(e.target.value)}
+                  />
+                </label>
+
+                <span className="adm-section-label">LOGOTIPOS E FAVICON</span>
+                <div className="a4-upload-tile">
+                  <label style={{ margin: 0 }}>
+                    Logo para fundo claro (só PNG)
+                    <input
+                      type="file"
+                      accept=".png,image/png"
+                      onChange={(e) =>
+                        handlePngUpload(e.target.files?.[0], setA4LogoLight, "Logo fundo claro")
+                      }
+                    />
                   </label>
-                  <div className="button-row" style={{ flexWrap: "wrap" }}>
-                    {["{{nome}}", "{{protocolo}}", "{{prazo}}", "{{link_acompanhamento}}"].map((v) => (
-                      <span className="int-badge green" key={v}>{v}</span>
+                  <small className="field-hint">Atual: {a4LogoLight}</small>
+                </div>
+
+                <div className="a4-upload-tile">
+                  <label style={{ margin: 0 }}>
+                    Logo para fundo escuro (só PNG)
+                    <input
+                      type="file"
+                      accept=".png,image/png"
+                      onChange={(e) =>
+                        handlePngUpload(e.target.files?.[0], setA4LogoDark, "Logo fundo escuro")
+                      }
+                    />
+                  </label>
+                  <small className="field-hint">Atual: {a4LogoDark}</small>
+                </div>
+
+                <div className="a4-upload-tile">
+                  <label style={{ margin: 0 }}>
+                    Favicon
+                    <input
+                      type="file"
+                      accept=".png,.ico,image/png,image/x-icon"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) setA4Favicon(f.name);
+                      }}
+                    />
+                  </label>
+                  <small className="field-hint">Atual: {a4Favicon}</small>
+                </div>
+
+                <span className="adm-section-label">PALETA DE CORES</span>
+                <div className="a4-swatch-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "12.5px" }}>Cor primária</strong>
+                    <span className={`int-badge ${primaryContrast >= 4.5 ? "green" : "red"}`}>
+                      {primaryContrast.toFixed(2)}:1
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <input
+                      type="color"
+                      aria-label="Seletor de cor primária"
+                      value={a4PrimaryColor}
+                      onChange={(e) => setA4PrimaryColor(e.target.value)}
+                      style={{ width: "44px", padding: "2px", height: "36px" }}
+                    />
+                    <input
+                      aria-label="Código hexadecimal da cor primária"
+                      value={a4PrimaryColor}
+                      onChange={(e) => setA4PrimaryColor(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="a4-swatch-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "12.5px" }}>Cor secundária</strong>
+                    <span className={`int-badge ${secondaryContrast >= 4.5 ? "green" : "red"}`}>
+                      {secondaryContrast.toFixed(2)}:1
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <input
+                      type="color"
+                      aria-label="Seletor de cor secundária"
+                      value={a4SecondaryColor}
+                      onChange={(e) => setA4SecondaryColor(e.target.value)}
+                      style={{ width: "44px", padding: "2px", height: "36px" }}
+                    />
+                    <input
+                      aria-label="Código hexadecimal da cor secundária"
+                      value={a4SecondaryColor}
+                      onChange={(e) => setA4SecondaryColor(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <label>
+                  Rodapé
+                  <textarea
+                    rows={3}
+                    value={a4FooterText}
+                    onChange={(e) => setA4FooterText(e.target.value)}
+                  />
+                </label>
+              </aside>
+
+              {/* Canvas direito estilo Canva: prancheta com seletor Portal / Login / E-mail */}
+              <main className="a4-canvas-desk">
+                <div className="a4-word-ribbon" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <strong style={{ fontSize: "13.5px" }}>Pré-visualização do canal</strong>
+                  <div className="button-row" style={{ gap: "6px" }}>
+                    {(
+                      [
+                        ["portal", "Portal"],
+                        ["login", "Login"],
+                        ["email", "E-mail"],
+                      ] as const
+                    ).map(([key, lbl]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`a3-chip ${a4PreviewChannel === key ? "on" : ""}`}
+                        onClick={() => setA4PreviewChannel(key)}
+                      >
+                        {lbl}
+                      </button>
                     ))}
                   </div>
-                </section>
+                </div>
 
-                <section className="int-card" style={{ padding: 0, overflow: "hidden" }}>
-                  <div style={{ padding: "12px 16px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", fontSize: "13px" }}>
-                    <b>Assunto:</b> {renderPreview(currentTpl.subject)}
+                <div
+                  className="a4-canva-frame"
+                  style={{ transform: `scale(${a4Zoom / 100})` }}
+                >
+                  <div className="a4-canva-chrome">
+                    <span className="a4-canva-dot" />
+                    <span className="a4-canva-dot" />
+                    <span className="a4-canva-dot" />
+                    <span style={{ marginLeft: "6px" }}>
+                      {a4PreviewChannel === "portal"
+                        ? "ouvidoria.empresa1.com.br"
+                        : a4PreviewChannel === "login"
+                        ? "ouvidoria.empresa1.com.br/entrar"
+                        : `Notificação por e-mail · ${a4BrandName}`}
+                    </span>
                   </div>
-                  <div style={{ padding: "12px 16px", background: "var(--green)", color: "#fff", display: "flex", alignItems: "center", gap: "10px" }}>
-                    <b>LOGO DA EMPRESA</b> · Ouvidoria
-                  </div>
-                  <div style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "10px", fontSize: "13.5px", whiteSpace: "pre-line" }}>
-                    {renderPreview(currentTpl.body)}
-                  </div>
-                </section>
-              </>
-            );
-          })()}
-        </div>
+
+                  {a4PreviewChannel === "portal" && (
+                    <div>
+                      <div className="a4-preview-bar" style={{ background: a4PrimaryColor }}>
+                        <strong>{a4BrandName}</strong>
+                        <span style={{ fontSize: "12px", opacity: 0.9 }}>{a4LogoDark}</span>
+                      </div>
+                      <div style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                        <strong style={{ color: a4PrimaryColor, fontSize: "18px" }}>
+                          Portal de Ouvidoria e Denúncias
+                        </strong>
+                        <p style={{ margin: 0, fontSize: "13.5px", color: "#475569" }}>
+                          Registre sua manifestação ou acompanhe um protocolo existente.
+                        </p>
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              padding: "8px 14px",
+                              borderRadius: "8px",
+                              background: a4PrimaryColor,
+                              color: "#fff",
+                              fontSize: "12.5px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            Nova manifestação
+                          </span>
+                          <span
+                            style={{
+                              padding: "8px 14px",
+                              borderRadius: "8px",
+                              background: a4SecondaryColor,
+                              color: "#fff",
+                              fontSize: "12.5px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            Acompanhar protocolo
+                          </span>
+                        </div>
+                      </div>
+                      <div className="a4-preview-foot">{a4FooterText}</div>
+                    </div>
+                  )}
+
+                  {a4PreviewChannel === "login" && (
+                    <div style={{ background: "#f8fafc", padding: "32px 24px" }}>
+                      <div
+                        style={{
+                          maxWidth: "320px",
+                          margin: "0 auto",
+                          background: "#fff",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "12px",
+                          padding: "20px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "10px",
+                        }}
+                      >
+                        <div style={{ fontSize: "12px", color: "#64748b" }}>{a4LogoLight}</div>
+                        <strong style={{ color: a4PrimaryColor, fontSize: "15px" }}>{a4BrandName}</strong>
+                        <div style={{ height: "34px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#f8fafc" }} />
+                        <div style={{ height: "34px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#f8fafc" }} />
+                        <div
+                          style={{
+                            padding: "9px",
+                            borderRadius: "8px",
+                            background: a4PrimaryColor,
+                            color: "#fff",
+                            textAlign: "center",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          Entrar com senha
+                        </div>
+                        <small style={{ fontSize: "11px", color: "#64748b", textAlign: "center" }}>
+                          {a4FooterText}
+                        </small>
+                      </div>
+                    </div>
+                  )}
+
+                  {a4PreviewChannel === "email" && (
+                    <div>
+                      <div className="a4-preview-bar" style={{ background: a4PrimaryColor }}>
+                        <strong>{a4BrandName}</strong>
+                      </div>
+                      <div style={{ padding: "24px", fontSize: "13.5px", color: "#334155", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <strong>Recebemos sua manifestação 2026-000123</strong>
+                        <span>Olá, Carla Mendes de Souza. Sua manifestação foi registrada com sucesso.</span>
+                      </div>
+                      <div className="a4-preview-foot">{a4FooterText}</div>
+                    </div>
+                  )}
+                </div>
+              </main>
+            </div>
+          </div>
+        )}
+
+        {a4Tab === "dominios" && (
+          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div>
+              <h3 style={{ margin: 0 }}>Domínios autorizados a embutir o formulário</h3>
+              <p className="field-hint" style={{ margin: "4px 0 0" }}>
+                Origens permitidas via cabeçalho CSP <code>frame-ancestors</code>.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <input
+                style={{ maxWidth: "360px" }}
+                placeholder="https://exemplo.com.br"
+                value={a4NewDomain}
+                onChange={(e) => setA4NewDomain(e.target.value)}
+              />
+              <button
+                type="button"
+                className="button primary compact"
+                disabled={!a4NewDomain.trim()}
+                onClick={() => {
+                  const val = a4NewDomain.trim();
+                  if (!val || a4EmbedDomains.includes(val)) return;
+                  setA4EmbedDomains((prev) => [...prev, val]);
+                  setA4NewDomain("");
+                }}
+              >
+                + Adicionar domínio
+              </button>
+            </div>
+            <div className="int-table-wrap">
+              <table className="int-table">
+                <thead>
+                  <tr>
+                    <th>DOMÍNIO / ORIGEM</th>
+                    <th>SITUAÇÃO</th>
+                    <th>AÇÕES</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a4EmbedDomains.map((dom) => (
+                    <tr key={dom}>
+                      <td className="protocol-number">{dom}</td>
+                      <td><span className="int-badge green">Autorizado</span></td>
+                      <td>
+                        <button
+                          type="button"
+                          className="a3-icon-btn"
+                          aria-label={`Remover ${dom}`}
+                          onClick={() =>
+                            setA4EmbedDomains((prev) => prev.filter((d) => d !== dom))
+                          }
+                        >
+                          <span className="material-symbols-outlined" style={{ fontSize: "18px" }}>
+                            delete
+                          </span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </div>
     );
   }
 
   if (screen === "A5") {
+    const a5Tabs: Array<[typeof a5Tab, string]> = [
+      ["sessao", "Sessão e senha"],
+      ["mfa", "MFA por perfil"],
+      ["conflito", "Conflito de interesse e dupla custódia"],
+      ["lgpd", "Privacidade (LGPD)"],
+      ["legais", "Regras legais"],
+      ["desvios", "Desvios ativos"],
+    ];
+
     return (
       <div className="int-page">
         <div className="int-page-head">
           <div>
             <h1>Segurança e privacidade</h1>
           </div>
-          <button className="button secondary compact" onClick={() => setScreen("G2")}>
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={() => setScreen("G2")}
+          >
             Ver alertas gerados
           </button>
         </div>
 
-        <div className="two-cols">
-          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            <h3 style={{ margin: 0 }}>Sessão e senha</h3>
-            <div className="two-cols">
-              <label>
-                Encerrar sessão inativa após
-                <select defaultValue="30 minutos">
-                  <option>15 minutos</option>
-                  <option>30 minutos</option>
-                  <option>60 minutos</option>
-                </select>
-              </label>
-              <label>
-                Duração máxima da sessão
-                <select defaultValue="10 horas">
-                  <option>8 horas</option>
-                  <option>10 horas</option>
-                </select>
-              </label>
-              <label>
-                Senha local: tamanho mínimo
-                <input defaultValue="12 caracteres" />
-              </label>
-              <label>
-                Troca obrigatória
-                <input defaultValue="A cada 180 dias" />
-              </label>
-            </div>
-            <div>
-              <button className="button secondary compact">Encerrar sessões de um usuário</button>
-            </div>
-          </section>
+        <div className="adm-underline-tabs">
+          {a5Tabs.map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              className={a5Tab === k ? "active" : ""}
+              onClick={() => {
+                setA5Tab(k);
+                setA5SavedMsg("");
+              }}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
 
-          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h3 style={{ margin: 0 }}>MFA por perfil</h3>
+        {a5SavedMsg && (
+          <div role="status" className="a3-banner-ok">
+            {a5SavedMsg}
+          </div>
+        )}
+
+        {a5Tab === "sessao" && (
+          <div className="two-cols">
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <h3 style={{ margin: 0 }}>Sessão e política de senha</h3>
+              <div className="two-cols">
+                <label>
+                  Encerrar sessão por inatividade
+                  <select defaultValue="30 minutos">
+                    <option>15 minutos</option>
+                    <option>30 minutos</option>
+                    <option>60 minutos</option>
+                  </select>
+                </label>
+                <label>
+                  Duração máxima da sessão
+                  <select defaultValue="10 horas">
+                    <option>8 horas</option>
+                    <option>10 horas</option>
+                    <option>12 horas</option>
+                  </select>
+                </label>
+                <label>
+                  Senha local: tamanho mínimo
+                  <input defaultValue="12 caracteres" />
+                </label>
+                <label>
+                  Troca obrigatória
+                  <input defaultValue="A cada 180 dias" />
+                </label>
+              </div>
+              <label>
+                Critério de complexidade
+                <input defaultValue="Maiúsculas, minúsculas, número e símbolo · histórico das últimas 5 senhas" />
+              </label>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button secondary compact"
+                  onClick={() => setA5SavedMsg("Sessões ativas encerradas para revisão.")}
+                >
+                  Encerrar sessões de um usuário
+                </button>
+                <button
+                  type="button"
+                  className="button primary compact"
+                  onClick={() => setA5SavedMsg("Configurações de sessão e senha salvas.")}
+                >
+                  Salvar
+                </button>
+              </div>
+            </section>
+
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <h3 style={{ margin: 0 }}>Critérios de bloqueio automático e limites dos alertas</h3>
+              <div className="two-cols">
+                <label>
+                  Exportação em massa (limite)
+                  <input defaultValue="5.000 registros" />
+                </label>
+                <label>
+                  Downloads em excesso (10 min)
+                  <input defaultValue="50 arquivos" />
+                </label>
+                <label>
+                  Acesso fora do horário
+                  <input defaultValue="Entre 22h e 06h" />
+                </label>
+                <label>
+                  Negações repetidas (bloqueio 30 min)
+                  <input defaultValue="5 tentativas" />
+                </label>
+                <label>
+                  Consultas seguidas a denúncias (1 h)
+                  <input defaultValue="10 consultas" />
+                </label>
+                <label>
+                  Ação automática
+                  <select defaultValue="Bloquear e gerar alerta em G2">
+                    <option>Bloquear e gerar alerta em G2</option>
+                    <option>Apenas gerar alerta em G2</option>
+                  </select>
+                </label>
+              </div>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button primary compact"
+                  onClick={() => setA5SavedMsg("Limites de bloqueio e alertas atualizados.")}
+                >
+                  Salvar limites
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {a5Tab === "mfa" && (
+          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div className="int-toolbar">
+              <h3 style={{ margin: 0 }}>MFA por perfil</h3>
+              <span className="field-hint">Autenticação em dois fatores exigida no login</span>
+            </div>
             <div className="int-table-wrap">
               <table className="int-table">
                 <thead>
@@ -5212,99 +5920,337 @@ export function AdminScreens({
               <TablePagination />
             </div>
           </section>
+        )}
 
-          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h3 style={{ margin: 0 }}>Bloqueio automático e alertas de uso indevido</h3>
-            {[
-              ["Exportação em massa", "acima de 5.000 registros"],
-              ["Downloads em excesso", "mais de 50 em 10 min"],
-              ["Acesso fora do horário", "entre 22h e 6h"],
-              ["Negações seguidas", "5 → bloqueia por 30 min"],
-              ["Consultas a denúncias sigilosas", "mais de 10 em 1 h"],
-            ].map(([k, v]) => (
-              <div className="int-toolbar" key={k}>
-                <span>{k}</span>
-                <b>{v}</b>
+        {a5Tab === "conflito" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div className="two-cols">
+              <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <h3 style={{ margin: 0 }}>Conflito de interesse (usuário e unidade)</h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {a5ConflictRules.map((r) => (
+                    <div className="int-toolbar" key={r.id}>
+                      <div>
+                        <b>{r.alvo}</b>
+                        <div className="field-hint">{r.regra}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="a3-icon-btn"
+                        aria-label="Remover regra"
+                        onClick={() =>
+                          setA5ConflictRules((prev) => prev.filter((item) => item.id !== r.id))
+                        }
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: "18px" }}>
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="a3-inline-drawer">
+                  <div className="int-grid-2">
+                    <input
+                      placeholder="Usuário ou perfil · Unidade"
+                      value={a5NewConflictTarget}
+                      onChange={(e) => setA5NewConflictTarget(e.target.value)}
+                    />
+                    <input
+                      placeholder="Regra de impedimento"
+                      value={a5NewConflictRule}
+                      onChange={(e) => setA5NewConflictRule(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      disabled={!a5NewConflictTarget.trim() || !a5NewConflictRule.trim()}
+                      onClick={() => {
+                        setA5ConflictRules((prev) => [
+                          ...prev,
+                          {
+                            id: `cf-${Date.now()}`,
+                            alvo: a5NewConflictTarget.trim(),
+                            regra: a5NewConflictRule.trim(),
+                          },
+                        ]);
+                        setA5NewConflictTarget("");
+                        setA5NewConflictRule("");
+                      }}
+                    >
+                      + Adicionar regra
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <h3 style={{ margin: 0 }}>Critérios de dupla custódia</h3>
+                <label>
+                  Quando exigir dupla custódia
+                  <input defaultValue="Envolvido Diretoria/Conselho ou criticidade Crítica" />
+                </label>
+                <label>
+                  Tempo de acesso temporário após aprovação (horas · padrão 8 h)
+                  <input
+                    type="number"
+                    min={1}
+                    max={72}
+                    value={a5CustodyHours}
+                    onChange={(e) => setA5CustodyHours(Math.max(1, Number(e.target.value) || 8))}
+                  />
+                </label>
+                <div>
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    onClick={() =>
+                      setA5SavedMsg(`Dupla custódia salva (acesso padrão: ${a5CustodyHours} h).`)
+                    }
+                  >
+                    Salvar critérios
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div className="int-toolbar">
+                <h3 style={{ margin: 0 }}>Fila de exceção da distribuição</h3>
+                <span className="int-badge red">2 sem Comissão disponível</span>
               </div>
-            ))}
-          </section>
-
-          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h3 style={{ margin: 0 }}>Conflito de interesse</h3>
-            {[
-              ["Marcos A. Ferreira", "não vê denúncias da Unidade de Compras BA"],
-              ["Membros da Comissão de Ética da UF", "não veem denúncias da própria unidade"],
-              ["Envolvido Diretoria ou risco crítico", "dupla custódia · acesso por 8 horas"],
-              ["Fila de exceção da distribuição", "0 casos sem Comissão disponível"],
-            ].map(([k, v]) => (
-              <div className="int-toolbar" key={k}>
-                <span>{k}</span>
-                <span className="field-hint">{v}</span>
+              <p className="field-hint" style={{ margin: 0 }}>
+                Aviso de denúncias sem Comissão disponível para a UF/nível informado (sem exibir protocolo nem conteúdo).
+              </p>
+              <div className="int-table-wrap">
+                <table className="int-table">
+                  <thead>
+                    <tr>
+                      <th>ID DA EXCEÇÃO</th>
+                      <th>UNIDADE / NÍVEL</th>
+                      <th>MOTIVO</th>
+                      <th>DATA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="protocol-number">EXC-2026-019</td>
+                      <td>Empresa 1/AC · Diretoria</td>
+                      <td>Nenhuma Comissão ativa para o nível na UF</td>
+                      <td>03/11/2026 10:15</td>
+                    </tr>
+                    <tr>
+                      <td className="protocol-number">EXC-2026-018</td>
+                      <td>Empresa 1/RR · Gerência</td>
+                      <td>Todos os membros em conflito de interesse</td>
+                      <td>02/11/2026 16:40</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-            ))}
-            <div>
-              <button className="button secondary compact">+ Regra</button>
+            </section>
+          </div>
+        )}
+
+        {a5Tab === "lgpd" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <h3 style={{ margin: 0 }}>Aviso de privacidade por canal (com versão)</h3>
+              <div className="int-table-wrap">
+                <table className="int-table">
+                  <thead>
+                    <tr>
+                      <th>CANAL</th>
+                      <th>VERSÃO</th>
+                      <th>RESUMO DO AVISO</th>
+                      <th>ATUALIZADA EM</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ["Portal", "v2.3", "Coleta para apuração e retorno com chave de acesso (LGPD art. 7º).", "01/10/2026"],
+                      ["WhatsApp", "v1.8", "Aviso resumido antes da coleta de relato e anexos.", "15/09/2026"],
+                      ["E-mail", "v2.0", "Rodapé com política de privacidade e canal do DPO.", "01/10/2026"],
+                      ["Telefone / Presencial / Carta", "v1.5", "Leitura ou termo físico de ciência de privacidade.", "10/08/2026"],
+                    ].map(([ch, ver, desc, dt]) => (
+                      <tr key={ch}>
+                        <td><b>{ch}</b></td>
+                        <td><span className="int-badge green">{ver}</span></td>
+                        <td>{desc}</td>
+                        <td>{dt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div className="int-toolbar">
+                <h3 style={{ margin: 0 }}>Matriz de retenção por categoria (RN-40)</h3>
+                <span className="int-badge green">Mínimo legal: 60 meses para denúncias</span>
+              </div>
+              <div className="int-table-wrap">
+                <table className="int-table">
+                  <thead>
+                    <tr>
+                      <th>CATEGORIA</th>
+                      <th>PRAZO DE RETENÇÃO</th>
+                      <th>GUARDA PERMANENTE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ["Denúncias (Comissão de Ética)", "60 meses (bloqueado abaixo)", "Não"],
+                      ["Atendimento e Manifestações", "60 meses", "Não"],
+                      ["Capacitação › Cursos e Certificados", "60 meses", "Não"],
+                      ["Decisões normativas e atas da Comissão", "—", "Sim (guarda permanente)"],
+                    ].map(([cat, prazo, perm]) => (
+                      <tr key={cat}>
+                        <td><b>{cat}</b></td>
+                        <td>{prazo}</td>
+                        <td>
+                          <span className={`int-badge ${perm.startsWith("Sim") ? "blue" : ""}`}>
+                            {perm}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <h3 style={{ margin: 0 }}>Registros aguardando autorização de eliminação</h3>
+              <div className="int-table-wrap">
+                <table className="int-table">
+                  <thead>
+                    <tr>
+                      <th>LOTE / CATEGORIA</th>
+                      <th>VENCIMENTO</th>
+                      <th>NÚMERO DO TERMO</th>
+                      <th>SITUAÇÃO</th>
+                      <th>AÇÃO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { id: "elim-1", lote: "Manifestações de Atendimento (142 registros)", venc: "30/09/2026", termo: "TERMO-ELIM-2026-014" },
+                      { id: "elim-2", lote: "Dúvidas gerais de Eventos (38 registros)", venc: "15/10/2026", termo: "TERMO-ELIM-2026-015" },
+                    ].map((row) => {
+                      const approved = a5EliminationApproved.includes(row.id);
+                      return (
+                        <tr key={row.id}>
+                          <td><b>{row.lote}</b></td>
+                          <td>{row.venc}</td>
+                          <td className="protocol-number">{row.termo}</td>
+                          <td>
+                            <span className={`int-badge ${approved ? "green" : ""}`}>
+                              {approved ? "Eliminação autorizada" : "Aguardando autorização de eliminação"}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              disabled={approved}
+                              onClick={() => setA5EliminationApproved((prev) => [...prev, row.id])}
+                            >
+                              {approved ? "Autorizado" : "Autorizar eliminação"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {a5Tab === "legais" && (
+          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div className="int-toolbar">
+              <h3 style={{ margin: 0 }}>Regras legais</h3>
+              <span className="int-badge">Somente leitura</span>
+            </div>
+            <div className="int-table-wrap">
+              <table className="int-table">
+                <thead>
+                  <tr>
+                    <th>REGRA</th>
+                    <th>LEI / NORMATIVO</th>
+                    <th>MODO NO CLIENTE</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["Retenção mínima de 60 meses para denúncias", "LGPD (Lei 13.709/2018) · RN-40", "Bloqueio estrito abaixo de 60 meses"],
+                    ["Prazo máximo de resposta (30 dias + 1 prorrogação)", "Decreto 9.492/2018 · Art. 16", "Validação obrigatória na publicação"],
+                    ["Sigilo absoluto de denúncia na trilha e alertas", "Lei 13.608/2018 · RN-27 / RN-44", "Ocultação de protocolo e conteúdo"],
+                    ["Comunicação de incidente de dados em 3 dias úteis", "LGPD Art. 48 · RN-46", "Contagem regressiva em G2"],
+                    ["Mascaramento de identidade até revelação formal", "RN-35 / Dupla custódia", "Mascaramento automático"],
+                  ].map(([regra, lei, modo]) => (
+                    <tr key={regra}>
+                      <td><b>{regra}</b></td>
+                      <td>{lei}</td>
+                      <td><span className="int-badge">{modo}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
-        </div>
+        )}
 
-        <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <div className="int-toolbar">
-            <h3 style={{ margin: 0 }}>Privacidade e retenção de dados (LGPD · RN-40)</h3>
-            <span className="int-badge green">Mínimo 60 meses</span>
-          </div>
-          <div className="two-cols">
+        {a5Tab === "desvios" && (
+          <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div className="int-toolbar">
-              <span>Retenção mínima de denúncias</span>
-              <b>60 meses (bloqueado abaixo disso)</b>
+              <h3 style={{ margin: 0 }}>Desvios ativos</h3>
+              <span className="int-badge">Somente leitura</span>
             </div>
-            <div className="int-toolbar">
-              <span>Retenção de manifestações</span>
-              <b>60 meses</b>
+            <div className="int-table-wrap">
+              <table className="int-table">
+                <thead>
+                  <tr>
+                    <th>JUSTIFICATIVA</th>
+                    <th>QUEM PUBLICOU</th>
+                    <th>QUANDO</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    [
+                      "SLA reduzido de 30 para 5 dias úteis em Solicitação › 2ª via por exigência regulatória.",
+                      "Bruno Tavares",
+                      "02/11/2026 14:20",
+                    ],
+                    [
+                      "Prazo de 20 dias úteis para Consulta ao Código de Ética na Empresa 1 Nacional.",
+                      "Helena Costa",
+                      "28/10/2026 09:15",
+                    ],
+                    [
+                      "Acesso de dupla custódia estendido para 12h durante auditoria extraordinária.",
+                      "Bruno Tavares",
+                      "21/10/2026 11:05",
+                    ],
+                  ].map(([just, quem, quando], idx) => (
+                    <tr key={idx}>
+                      <td>{just}</td>
+                      <td><b>{quem}</b></td>
+                      <td className="protocol-number">{quando}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-          <p className="field-hint" style={{ margin: 0 }}>
-            Rotina mensal lista apenas registros vencidos para aprovação do Administrador; denúncias
-            com menos de 60 meses nunca entram.
-          </p>
-        </section>
-
-        <section className="int-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <h3 style={{ margin: 0 }}>Pedidos do titular (LGPD)</h3>
-          <div className="int-table-wrap">
-            <table className="int-table">
-              <thead>
-                <tr>
-                  <th>PEDIDO</th>
-                  <th>TIPO</th>
-                  <th>PRAZO</th>
-                  <th>SITUAÇÃO</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="protocol-number">LGPD-2026-0031</td>
-                  <td>Acesso</td>
-                  <td><span className="int-sem g"><i /> 25/11/2026</span></td>
-                  <td>Aguardando confirmação do e-mail</td>
-                </tr>
-                <tr>
-                  <td className="protocol-number">LGPD-2026-0029</td>
-                  <td>Correção</td>
-                  <td><span className="int-sem y"><i /> 12/11/2026</span></td>
-                  <td>Em atendimento</td>
-                </tr>
-                <tr>
-                  <td className="protocol-number">LGPD-2026-0024</td>
-                  <td>Eliminação</td>
-                  <td>Concluído</td>
-                  <td>Negado: guarda mínima de denúncia</td>
-                </tr>
-              </tbody>
-            </table>
-            <TablePagination />
-          </div>
-        </section>
+          </section>
+        )}
       </div>
     );
   }
